@@ -21,7 +21,7 @@ from .local_base import (
     _command_argv, _data_root, _npm_root, _pi_cli_js,
     bind_command_environment,
 )
-from .acp_agents import runtime_issue as _acp_runtime_issue
+from .acp_agents import bundled_armonel_version, runtime_issue as _acp_runtime_issue
 from ..agent_catalog import install_specs
 from . import dsh_runtime, managed_agents, agent_npm_runtime, agent_npm_network
 from .agent_npm_runtime import node_env
@@ -224,11 +224,9 @@ def _version_of(key: str) -> tuple[str, str, str]:
     """
     binp = _bin_of(key)
     spec = _SPECS.get(key) or {}
-    if spec.get("installer") == "bundled":
-        reported = _selected_cli_version(key)
-        if reported == f"{key} {spec['version']}":
-            return spec["version"], "bundled", ""
-        return "", "", ""
+    if key == "armonel":
+        version = bundled_armonel_version(binp)
+        return version, "bundled" if version else "", ""
     if spec.get("installer") == "managed":
         if key == "opencode" and (issue := managed_agents._cpu_compatibility_issue()):
             return managed_agents._read_active(), "managed-record", issue

@@ -89,7 +89,14 @@ npm start
 
 ### 在桌面安装包中内置 Armonel
 
-Armonel 锁定为 `0.0.11-rc.4`。首次从源码启动桌面或构建安装包时，SoduWork 会按[发布清单](../client/main/armonel-release.json)从[默认 Nexus 包源](../client/scripts/armonel-npm-registry.json)下载目标平台的归档。能访问 Nexus 的构建机可直接运行原有命令。如需使用其他 npm 仓库，将 `SODUWORK_ARMONEL_NPM_REGISTRY` 设为该仓库的 HTTPS 根地址；GitHub Actions 支持同名仓库变量。
+四个平台默认使用 Armonel `0.0.11-rc.5`。首次从源码启动桌面或构建安装包时，SoduWork 会按[发布清单](../client/main/armonel-release.json)从[默认 Nexus 包源](../client/scripts/armonel-npm-registry.json)下载目标平台的归档。能访问 Nexus 的构建机可直接运行原有命令。如需使用其他 npm 仓库，将 `SODUWORK_ARMONEL_NPM_REGISTRY` 设为该仓库的 HTTPS 根地址。GitHub Actions 支持同名仓库变量。
+
+Windows x64 可选用 `0.0.11-rc.7`。这一版修复了工具执行成功后，下一次模型请求因上下文空间不足而暂停的问题。启动桌面或构建安装包前，在同一个 PowerShell 窗口指定正式归档的路径。构建时会按锁定的 SHA-256 校验归档和可执行文件。
+
+```powershell
+$env:SODUWORK_ARMONEL_PACKAGE = (Resolve-Path "$env:USERPROFILE\Downloads\armonel-win32-x64-0.0.11-rc.7.tgz").Path
+.\start.cmd --desktop
+```
 
 需要离线构建时，可提前在 `client/` 运行 `npm run vendor:armonel`，将 Apple Silicon、Intel Mac、Windows x64 和 Linux x64 的四个原始归档同步到 `client/runtime-packages/armonel/<版本>/`。正式打包必须取得目标归档，并通过归档和可执行文件的 SHA-256 校验。安装包自带程序和两份许可文件，用户无需安装 npm。macOS 构建会从 `SoduWork.app/Contents/Resources/armonel/armonel` 验证离线 ACP 对话。在 Apple Silicon 上构建并验证 Intel 安装器需要 Rosetta。
 

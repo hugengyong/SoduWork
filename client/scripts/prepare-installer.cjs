@@ -111,7 +111,7 @@ async function prepare(context = {}) {
       // Miniature installer fixtures carry no product runtime manifest.
       if (await fs.stat(path.join(context.appOutDir, 'resources/runtime-manifest.json')).then(() => true, () => false)) {
         require('./verify-runtime.cjs').verify(context.appOutDir, 'win32', { packaged: true, arch });
-        await require('./verify-runtime.cjs').verifyExecutables(path.join(context.appOutDir, 'resources'), 'win32', arch);
+        await require('./verify-runtime.cjs').verifyExecutables(path.join(context.appOutDir, 'resources'), 'win32', arch, root);
       } else if (await fs.stat(path.join(root, 'runtime-manifest.json')).then(() => true, () => false)) {
         throw Error('Packaged client runtime manifest is missing');
       }

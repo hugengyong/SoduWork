@@ -4,10 +4,20 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
-const { version } = require('../main/armonel-release.json');
+const manifest = require('../main/armonel-release.json');
+const { selectRelease } = require('../main/armonel-runtime.cjs');
+const { createHash } = require('node:crypto');
 
 // Exercise the executable copied into the installer with a deterministic offline model.
-async function checkAcp(executable) {
+async function checkAcp(executable, version) {
+  if (!version && process.platform === 'win32') {
+    const digest = createHash('sha256').update(await fs.readFile(executable)).digest('hex');
+    const release = selectRelease('win32', 'x64', { binarySha256: digest });
+    // The installer hook passes the verified pre-sign version for signed copies.
+    if (!release) throw Error('Unrecognized Armonel executable for the Windows ACP check');
+    version = release.version;
+  }
+  version ??= manifest.version;
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'soduwork-acp-'));
   try {
     const work = path.join(root, 'workspace');

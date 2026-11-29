@@ -218,17 +218,28 @@ def command_argv(key: str, exe: str, args: list[str], ws: str,
     return [*bridge, "--", *command, *agent_args]
 
 
+def bundled_armonel_version(executable: str) -> str:
+    """Match the bundled executable's version against the releases approved for this host."""
+    from .agent_setup_runtime import _short
+    from .agent_version_probe import probe as version_probe
+    spec = CATALOG["armonel"]
+    reported = version_probe(executable, ["--version"], run=_short)
+    if reported == "armonel " + spec["version"]:
+        return spec["version"]
+    # Armonel is a native executable independent of any Node installation.
+    target = "-".join(agent_npm_runtime.runtime_target({}))
+    optional = spec.get("optionalVersions", {}).get(target)
+    return optional if optional and reported == "armonel " + optional else ""
+
+
 def runtime_issue(key: str, *, probe: bool = False) -> str:
     """Return a human-readable runtime defect before a task is created."""
     if key == "armonel":
-        from .agent_setup_runtime import _short
-        from .agent_version_probe import probe as version_probe
         exe = find_bin(key)
         if not exe:
             return "此 SoduWork 安装包或执行机未提供 Armonel。"
-        expected = str(CATALOG[key]["version"])
-        if version_probe(exe, ["--version"], run=_short) != "armonel " + expected:
-            return f"随附的 Armonel 启动自检失败，需要 SoduWork 内置版本 {expected}。请修复或更新 SoduWork。"
+        if not bundled_armonel_version(exe):
+            return "随附的 Armonel 未能启动或版本与此平台不匹配。请修复或更新 SoduWork。"
         return ""
     if key != "dsh":
         return ""

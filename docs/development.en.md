@@ -89,7 +89,14 @@ Run `npm test` and `npm run check:layout` in `client/`. Electron end-to-end chec
 
 ### Bundling Armonel in the desktop installer
 
-Armonel is pinned to `0.0.11-rc.4`. On the first desktop source start or installer build, SoduWork downloads the target platform archive from the [default Nexus registry](../client/scripts/armonel-npm-registry.json) using the [release manifest](../client/main/armonel-release.json). On a machine with access to Nexus, run the usual startup or build command. To select another npm registry, set `SODUWORK_ARMONEL_NPM_REGISTRY` to its HTTPS repository root. GitHub Actions accepts a repository variable with the same name.
+The default Armonel version for all four targets is `0.0.11-rc.5`. On the first desktop source start or installer build, SoduWork downloads the target platform archive from the [default Nexus registry](../client/scripts/armonel-npm-registry.json) using the [release manifest](../client/main/armonel-release.json). On a machine with access to Nexus, run the usual startup or build command. To select another npm registry, set `SODUWORK_ARMONEL_NPM_REGISTRY` to its HTTPS repository root. GitHub Actions accepts a repository variable with the same name.
+
+Windows x64 builders can opt into `0.0.11-rc.7` for the fix that preserves successful tool results when the next model request needs more context. Set the package path in the same PowerShell session used to start the desktop or build the installer. The build checks the official archive and executable against the pinned SHA-256 digests.
+
+```powershell
+$env:SODUWORK_ARMONEL_PACKAGE = (Resolve-Path "$env:USERPROFILE\Downloads\armonel-win32-x64-0.0.11-rc.7.tgz").Path
+.\start.cmd --desktop
+```
 
 For offline builds, run `npm run vendor:armonel` in `client/` beforehand to sync the four original archives for Apple Silicon, Intel Mac, Windows x64 and Linux x64 into `client/runtime-packages/armonel/<version>/`. Installer builds require the target archive and verify both the archive and executable SHA-256. The installer ships the executable and both license files. End users can run Armonel without installing npm. On macOS the build checks an offline ACP conversation from `SoduWork.app/Contents/Resources/armonel/armonel`. Building and testing an Intel installer on Apple Silicon requires Rosetta.
 

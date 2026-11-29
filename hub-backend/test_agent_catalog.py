@@ -57,6 +57,7 @@ class CatalogTest(unittest.TestCase):
             lambda row: row['install'].update(installer='managed'),
             lambda row: row['install'].update(installer='npm', pkg='pkg && command'),
             lambda row: row['install'].update(installer='npm', pkg='fixture-agent', version='latest'),
+            lambda row: row['install'].update(optionalVersions={'win32-x64': '1.0.0'}),
         ]
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / 'catalog.json'
@@ -101,6 +102,30 @@ class CatalogTest(unittest.TestCase):
                 self.assertIn('--allow-write', work)
                 self.assertIn('--allow-exec', work)
                 self.assertNotIn('--read-only', work)
+
+    def test_armonel_setup_and_runner_accept_only_reviewed_versions_for_this_host(self):
+        from app.services import acp_agents, agent_setup, agent_version_probe
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / ('armonel.exe' if os.name == 'nt' else 'armonel')
+            exe.touch()
+            exe.chmod(0o755)
+            for target, reported, expected in (
+                (('win32', 'x64'), 'armonel 0.0.11-rc.7', '0.0.11-rc.7'),
+                (('win32', 'x64'), 'armonel 0.0.11-rc.5', '0.0.11-rc.5'),
+                (('darwin', 'arm64'), 'armonel 0.0.11-rc.5', '0.0.11-rc.5'),
+                (('darwin', 'x64'), 'armonel 0.0.11-rc.7', ''),
+                (('linux', 'x64'), 'armonel 0.0.11-rc.7', ''),
+                (('win32', 'arm64'), 'armonel 0.0.11-rc.7', ''),
+                (('win32', 'x64'), 'armonel 0.0.11-rc.8', ''),
+                (('win32', 'x64'), 'other 0.0.11-rc.7', ''),
+            ):
+                with (self.subTest(target=target, reported=reported),
+                      patch.dict(os.environ, {'SODUWORK_BUNDLED_ARMONEL': str(exe)}),
+                      patch.object(acp_agents.agent_npm_runtime, 'runtime_target', return_value=target),
+                      patch.object(agent_version_probe, 'probe', return_value=reported)):
+                    self.assertEqual(acp_agents.runtime_issue('armonel') == '', bool(expected))
+                    self.assertEqual(agent_setup._version_of('armonel'),
+                                     (expected, 'bundled' if expected else '', ''))
 
     def test_armonel_constrains_each_request_independently_of_task_length(self):
         from app.services.acp_agents import _agent_args

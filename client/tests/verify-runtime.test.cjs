@@ -89,6 +89,14 @@ test('each supported installer resolves its pinned Armonel resources and rejects
   const catalog = require('../../hub-backend/app/agent_catalog.json');
   const agent = catalog.agents.find(item => item.id === 'armonel');
   assert.equal(agent.install.installer, 'bundled');
+  const { localPackages } = require('../main/armonel-release.json');
+  assert.deepEqual(agent.install.optionalVersions, Object.fromEntries(localPackages.map(pkg => [pkg.target, pkg.version])));
+  for (const pkg of localPackages) {
+    const [platform, arch] = pkg.target.split('-');
+    assert.equal(selectRelease(platform, arch, { archiveSha256: pkg.sha256 }).version, pkg.version);
+    assert.equal(selectRelease(platform, arch, { binarySha256: pkg.binary_sha256 }).version, pkg.version);
+    assert.equal(selectRelease('linux', 'x64', { archiveSha256: pkg.sha256 }), null);
+  }
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'soduwork-armonel-gate-'));
   t.after(() => { assert.equal(path.dirname(temp), os.tmpdir()); fs.rmSync(temp, { recursive: true, force: true }); });
   mockArchiveRequests(t, () => ({ status: 404 }));
@@ -108,6 +116,45 @@ test('each supported installer resolves its pinned Armonel resources and rejects
   await assert.rejects(prepare({ root: temp, platform: 'win32', arch: 'x64',
     env: { SODUWORK_ARMONEL_PACKAGE: archive } }), /failed SHA-256/);
   assert.equal(bundledExecutable({ isPackaged: true }, temp, 'win32', 'arm64'), null);
+});
+
+test('explicit Windows rc.7 packages carry their verified version through installer ACP checks', async t => {
+  const { selectRelease } = require('../main/armonel-runtime.cjs');
+  const release = require('../main/armonel-release.json').localPackages.find(pkg => pkg.target === 'win32-x64');
+  const archive = process.env.SODUWORK_TEST_ARMONEL_RC7_PACKAGE ||
+    path.join(root, 'runtime-packages', 'armonel', release.version, release.file);
+  if (!process.env.SODUWORK_TEST_ARMONEL_RC7_PACKAGE && !fs.existsSync(archive)) {
+    return t.skip('Supply the reviewed Windows rc.7 archive to exercise native packaging.');
+  }
+  const { prepare } = require('../scripts/prepare-armonel-runtime.cjs');
+  const { verifyExecutables } = require('../scripts/verify-runtime.cjs');
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'soduwork-armonel-local-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const calls = mockArchiveRequests(t, () => ({ status: 404 }));
+  const options = { root: temp, platform: 'win32', arch: 'x64', env: { SODUWORK_ARMONEL_PACKAGE: archive } };
+  await assert.rejects(prepare({ ...options, platform: 'linux' }), /failed SHA-256/);
+  await prepare(options);
+  const executable = await copyArmonelToResources(temp, 'win32', 'x64', 'win');
+  assert.equal(createHash('sha256').update(fs.readFileSync(executable)).digest('hex'), release.binary_sha256);
+  assert.equal(calls.length, 0);
+  // Without a local override, even a previous source start must go back to the default lock.
+  await assert.rejects(prepare({ ...options, sourceCheckout: true, env: {} }), /HTTP 404/);
+  const standard = selectRelease('win32', 'x64');
+  assert.ok(calls[0][0].endsWith('/' + standard.file));
+  if (process.platform === 'win32' && process.arch === 'x64') {
+    t.mock.method(require('../scripts/prepare-node-runtime.cjs'), 'verifyRuntime', () => ({ executed: false }));
+    t.mock.method(require('../scripts/prepare-python-runtime.cjs'), 'selfTest', () => {});
+    const resources = path.dirname(path.dirname(executable));
+    await verifyExecutables(resources, 'win32', 'x64', temp);
+    await require('../scripts/check-armonel-acp.cjs').checkAcp(executable);
+    const standardArchive = path.join(root, 'runtime-packages', 'armonel', standard.version, standard.file);
+    if (fs.existsSync(standardArchive)) {
+      // Replace the verified staging area with a default build, leaving rc.7 in the installer.
+      await prepare({ ...options, env: { SODUWORK_ARMONEL_PACKAGE: standardArchive } });
+      await assert.rejects(verifyExecutables(resources, 'win32', 'x64', temp),
+        new RegExp('must execute and report version ' + standard.version.replaceAll('.', '\\.')));
+    }
+  }
 });
 
 test('source startup tolerates an unreachable default registry but rejects bad configuration and payloads', async t => {

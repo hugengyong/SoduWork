@@ -91,6 +91,14 @@ def validate_catalog(data: dict) -> dict[str, dict]:
         if 'version' in install and (not isinstance(install['version'], str) or
                                      not _VERSION.fullmatch(install['version'].strip())):
             raise ValueError(f'{key}: invalid package version')
+        if 'optionalVersions' in install:
+            optional = install['optionalVersions']
+            if install['installer'] != 'bundled' or not isinstance(optional, dict) or any(
+                target not in {'darwin-arm64', 'darwin-x64', 'linux-x64', 'win32-x64'} or
+                not isinstance(version, str) or not _VERSION.fullmatch(version)
+                for target, version in optional.items()
+            ):
+                raise ValueError(f'{key}: invalid optional bundled version')
         result[key] = row
     return result
 

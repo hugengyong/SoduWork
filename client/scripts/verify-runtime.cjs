@@ -40,7 +40,7 @@ function verify(root = path.resolve(__dirname, '..'), platform = process.platfor
     hostPrerequisites: manifest.hostPrerequisites,
     zeroPrerequisiteTarget: manifest.zeroPrerequisitePlatforms.includes(platform) };
 }
-async function verifyExecutables(resourcesPath, platform, arch) {
+async function verifyExecutables(resourcesPath, platform, arch, clientRoot = path.resolve(__dirname, '..')) {
   const node = require('./prepare-node-runtime.cjs');
   const release = node.selectRelease(platform, arch);
   const result = node.verifyRuntime(path.join(resourcesPath, 'node'), release);
@@ -48,12 +48,16 @@ async function verifyExecutables(resourcesPath, platform, arch) {
   if (platform === process.platform && arch === process.arch) {
     require('./prepare-python-runtime.cjs').selfTest(path.join(resourcesPath, 'python'), platform, arch);
   }
-  const agent = armonel.selectRelease(platform, arch);
-  const { canExecute, verifyExecutable } = require('./prepare-armonel-runtime.cjs');
-  if (agent && canExecute(platform, arch)) {
-    const executable = path.join(resourcesPath, 'armonel', agent.executable);
-    verifyExecutable(executable, agent);
-    await require('./check-armonel-acp.cjs').checkAcp(executable);
+  const target = armonel.selectRelease(platform, arch);
+  const { canExecute, verifyExecutable, releaseForExecutable } = require('./prepare-armonel-runtime.cjs');
+  if (target && canExecute(platform, arch)) {
+    const executable = path.join(resourcesPath, 'armonel', target.executable);
+    // The Windows signer can rewrite the packaged PE. Bind its version checks to
+    // the verified pre-sign binary, independently of the original package override.
+    const staged = path.join(clientRoot, '.runtime', 'armonel', target.target, target.executable);
+    const release = platform === 'win32' ? releaseForExecutable(staged, platform, arch) : target;
+    verifyExecutable(executable, release);
+    await require('./check-armonel-acp.cjs').checkAcp(executable, release.version);
   }
   return { nativeSelfTest: result.executed };
 }

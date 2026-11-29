@@ -22,6 +22,12 @@ function verified(file, digest) {
   return fileStat(file) && sha256(file) === digest;
 }
 
+function releaseForExecutable(executable, platform, arch) {
+  const release = selectRelease(platform, arch, { binarySha256: sha256(executable) });
+  if (!release) throw Error(`Armonel executable failed SHA-256 verification for ${platform}-${arch}`);
+  return release;
+}
+
 function checkArchive(archive, release, members) {
   if (!verified(archive, release.sha256)) {
     throw Error(`Armonel archive failed SHA-256 verification: ${release.file}`);
@@ -130,12 +136,13 @@ async function vendorArchives({ root = path.resolve(__dirname, '..'), env = proc
 
 async function prepare({ root = path.resolve(__dirname, '..'), platform = process.platform, arch = process.arch,
   env = process.env, sourceCheckout = false, archiveRoot = root } = {}) {
-  const release = selectRelease(platform, arch);
+  const supplied = env.SODUWORK_ARMONEL_PACKAGE?.trim();
+  const release = selectRelease(platform, arch, supplied ? { archiveSha256: sha256(supplied) } : undefined);
+  if (supplied && !release) throw Error(`Armonel archive failed SHA-256 verification for ${platform}-${arch}`);
   if (!release) return null;
   const runtime = path.join(root, '.runtime', 'armonel');
   const output = path.join(runtime, release.target);
   const executable = path.join(output, release.executable);
-  const supplied = env.SODUWORK_ARMONEL_PACKAGE?.trim();
   let archive = supplied ? path.resolve(supplied) : bundledArchive(archiveRoot, release);
   if (!supplied && !fs.lstatSync(archive, { throwIfNoEntry: false })) {
     archive = await cachedOrRemoteArchive(root, release, env, sourceCheckout ? executable : undefined);
@@ -188,4 +195,4 @@ if (require.main === module) {
   run.catch(error => { console.error(error.message); process.exitCode = 1; });
 }
 
-module.exports = { prepare, vendorArchives, verifyExecutable, canExecute };
+module.exports = { prepare, vendorArchives, verifyExecutable, releaseForExecutable, canExecute };
