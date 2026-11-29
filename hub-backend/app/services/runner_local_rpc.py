@@ -6,14 +6,14 @@ until they really finish, and reserve separate workers for reads and controls.
 from __future__ import annotations
 
 import asyncio
-from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 import contextvars
-from dataclasses import dataclass
 import functools
 import json
 import threading
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
 
 _CURRENT = contextvars.ContextVar("runner_local_request", default=None)
 _LIMITS = {"work": 8, "query": 8, "probe": 2, "control": 4}

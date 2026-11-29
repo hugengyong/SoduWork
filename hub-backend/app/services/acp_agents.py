@@ -13,9 +13,7 @@ import sys
 from pathlib import Path
 
 from ..agent_catalog import acp_specs
-from . import dsh_runtime
-from . import agent_npm_runtime
-
+from . import agent_npm_runtime, dsh_runtime
 
 CATALOG: dict[str, dict] = acp_specs()
 

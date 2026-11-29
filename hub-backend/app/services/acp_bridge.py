@@ -23,27 +23,34 @@ from dataclasses import dataclass, field
 from typing import Any
 
 try:
-    from .acp_access import BridgeAccess, AccessError, ApprovalTimeout, ApprovalCancelled
+    from . import (
+        codex_acp_outcome,
+        opencode_model_selection,
+        opencode_runtime_config,
+        opencode_session_migration,
+        opencode_turn_outcome,
+        qwen_runtime,
+        runtime_images,
+    )
+    from .acp_access import (
+        AccessError,
+        ApprovalCancelled,
+        ApprovalTimeout,
+        BridgeAccess,
+    )
+    from .acp_process import OwnedProcessGroup, ProcessCleanupError, close_process
     from .acp_transition import Transition
-    from .acp_process import close_process, ProcessCleanupError, OwnedProcessGroup
-    from . import runtime_images
-    from . import opencode_runtime_config
-    from . import opencode_session_migration
-    from . import opencode_turn_outcome
-    from . import qwen_runtime
-    from . import opencode_model_selection
-    from . import codex_acp_outcome
 except ImportError:  # direct script entry used by source Runner
-    from acp_access import BridgeAccess, AccessError, ApprovalTimeout, ApprovalCancelled
-    from acp_transition import Transition
-    from acp_process import close_process, ProcessCleanupError, OwnedProcessGroup
-    import runtime_images
+    import codex_acp_outcome
+    import opencode_model_selection
     import opencode_runtime_config
     import opencode_session_migration
     import opencode_turn_outcome
     import qwen_runtime
-    import opencode_model_selection
-    import codex_acp_outcome
+    import runtime_images
+    from acp_access import AccessError, ApprovalCancelled, ApprovalTimeout, BridgeAccess
+    from acp_process import OwnedProcessGroup, ProcessCleanupError, close_process
+    from acp_transition import Transition
 
 _PROTOCOL = 1
 _MAX_FILE_BYTES = 4 * 1024 * 1024
