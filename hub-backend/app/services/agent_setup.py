@@ -16,25 +16,45 @@ import threading
 import time
 import uuid
 
+from ..agent_catalog import install_specs
+from . import agent_npm_network, agent_npm_runtime, dsh_runtime, managed_agents
+from .acp_agents import bundled_armonel_version
+from .acp_agents import runtime_issue as _acp_runtime_issue
+from .agent_messages import decorate as _decorate_agent
+from .agent_npm_runtime import node_env
+from .agent_setup_probe import (
+    _clean as _probe_console_text,
+)
+from .agent_setup_probe import (
+    _why_failed,
+)
+from .agent_setup_probe import (
+    probe_succeeded as _probe_succeeded,
+)
+from .agent_setup_runtime import (
+    _codex_dependency_version,
+    _codex_native_binary,
+    _codex_native_matches,
+    _codex_native_name,
+    _codex_native_version,
+    _short,
+)
+from .agent_setup_runtime import (
+    _codex_native_spec as _codex_native_spec,
+)
+from .agent_version_probe import probe as _cached_version_probe
+from .cli_account_auth import probe as _account_auth_probe
 from .local_base import (
-    _PROFILES, _WIN, _bundled_pi_cli_js, _bundled_pi_node,
-    _command_argv, _data_root, _npm_root, _pi_cli_js,
+    _PROFILES,
+    _WIN,
+    _bundled_pi_cli_js,
+    _bundled_pi_node,
+    _command_argv,
+    _data_root,
+    _npm_root,
+    _pi_cli_js,
     bind_command_environment,
 )
-from .acp_agents import runtime_issue as _acp_runtime_issue
-from ..agent_catalog import install_specs
-from . import dsh_runtime, managed_agents, agent_npm_runtime, agent_npm_network
-from .agent_npm_runtime import node_env
-from .agent_setup_runtime import (
-    _short, _codex_native_name, _codex_native_spec, _codex_dependency_version,
-    _codex_native_version, _codex_native_matches, _codex_native_binary,
-)
-from .cli_account_auth import probe as _account_auth_probe
-from .agent_version_probe import probe as _cached_version_probe
-from .agent_setup_probe import (
-    _clean as _probe_console_text, _why_failed, probe_succeeded as _probe_succeeded,
-)
-from .agent_messages import decorate as _decorate_agent
 
 log = logging.getLogger("uvicorn.error")
 
@@ -149,8 +169,9 @@ def _selected_cli_version(key: str, *, cached: bool = True) -> str:
         executable, prefix = command[0], [*command[1:], *prefix]
     if not cached:
         return _short(executable, [*prefix, "--version"])
-    return _cached_version_probe(executable, [*prefix, "--version"], run=_short,
-                                 files=_package_files((_SPECS.get(key) or {}).get("pkg", "")))
+    spec = _SPECS.get(key) or {}
+    files = [] if spec.get("installer") == "bundled" else _package_files(spec.get("pkg", ""))
+    return _cached_version_probe(executable, [*prefix, "--version"], run=_short, files=files)
 
 
 def _runtime_issue(key: str) -> str:
@@ -163,8 +184,8 @@ def _runtime_issue(key: str) -> str:
     if key == "codex":
         from .codex_account_acp import runtime_issue
         return runtime_issue()
-    if key == "dsh":
-        return _acp_runtime_issue("dsh")
+    if key in {"dsh", "armonel"}:
+        return _acp_runtime_issue(key)
     if key != "codex-harness":
         return ""
     native = _codex_native_name()
@@ -214,7 +235,7 @@ def is_bundled(key: str) -> bool:
     """Whether this agent is shipped and lifecycle-managed by SoduWork."""
     if key == "pi":
         return bool(_bundled_pi_cli_js() and _bundled_pi_node())
-    return False
+    return (_SPECS.get(key) or {}).get("installer") == "bundled"
 
 
 def _version_of(key: str) -> tuple[str, str, str]:
@@ -223,6 +244,9 @@ def _version_of(key: str) -> tuple[str, str, str]:
     """
     binp = _bin_of(key)
     spec = _SPECS.get(key) or {}
+    if key == "armonel":
+        version = bundled_armonel_version(binp)
+        return version, "bundled" if version else "", ""
     if spec.get("installer") == "managed":
         if key == "opencode" and (issue := managed_agents._cpu_compatibility_issue()):
             return managed_agents._read_active(), "managed-record", issue
@@ -287,9 +311,10 @@ def detect(key: str, *, has_model: bool = True, probes: dict | None = None) -> d
     bundled = is_bundled(key)
     ver, ver_from, warn_now = _version_of(key)
     # Runtimes can leave package metadata behind after an incomplete removal.
-    present = bool(binp or ver or bundled)
+    requires_bundle = spec.get("installer") == "bundled"
+    present = bool(binp or ver or (bundled and not requires_bundle))
     platform_issue = managed_agents._cpu_compatibility_issue() if key == "opencode" else ""
-    runtime_issue = platform_issue or (_runtime_issue(key) if binp else "")
+    runtime_issue = platform_issue or (_runtime_issue(key) if binp or requires_bundle else "")
     # npm accepts unsupported engine versions with a warning. Treat an
     # installed CLI on an incompatible Node runtime as unavailable so the
     # Runner never advertises a seat that immediately crashes on dispatch.
@@ -598,6 +623,9 @@ def start_install(key: str, action: str, *, owner_id: str = "") -> str:
         _spawn(jid, _run_codex_login)
         return jid
     if is_bundled(key):
+        if (_SPECS.get(key) or {}).get("installer") == "bundled" and (issue := _runtime_issue(key)):
+            _done(jid, False, issue)
+            return jid
         version = _version_of(key)[0]
         name = str((_PROFILES.get(key) or {}).get("name") or key)
         if action == "uninstall":

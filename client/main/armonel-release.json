@@ -1,0 +1,54 @@
+{
+  "version": "0.0.11-rc.5",
+  "packages": [
+    {
+      "name": "armonel-darwin-arm64",
+      "file": "armonel-darwin-arm64-0.0.11-rc.5.tgz",
+      "bytes": 9040970,
+      "sha256": "56c87feccf6587cdf6c01b7918e3f298643da6483fc13d8351d8c0cb7589c26e",
+      "target": "darwin-arm64",
+      "binary_sha256": "1afa29efb811442989ec6c4a2d0f674e3658c7c47db58c0defbf88474f61a3f9"
+    },
+    {
+      "name": "armonel-darwin-x64",
+      "file": "armonel-darwin-x64-0.0.11-rc.5.tgz",
+      "bytes": 9272048,
+      "sha256": "9253127c5e877f3fa6cfa94a105c7a165932d8dae70a3a2a4c3ee9e5f401c979",
+      "target": "darwin-x64",
+      "binary_sha256": "feed8652bcc2b81d7d77fb8f5e619b334154db193382e02d2ef27dcdb154e06d"
+    },
+    {
+      "name": "armonel-linux-x64",
+      "file": "armonel-linux-x64-0.0.11-rc.5.tgz",
+      "bytes": 7997615,
+      "sha256": "e0732048ae34526b000778ad55fa1f66ad626443836b75429c78f5fb70aca288",
+      "target": "linux-x64",
+      "binary_sha256": "8620e92090520282092c3477b4992c43cb533d48e549d4a49a1cfb5f2e4cb76c"
+    },
+    {
+      "name": "armonel-win32-x64",
+      "file": "armonel-win32-x64-0.0.11-rc.5.tgz",
+      "bytes": 8214383,
+      "sha256": "8bacb0193e70a57a834642c87f091fdfe60f9b8dba2f3882793cdad62ddec9a6",
+      "target": "win32-x64",
+      "binary_sha256": "215159ec037becfa2b94a711fe70f48864bf0963894de216c9da38e4e0257661"
+    },
+    {
+      "name": "armonel",
+      "file": "armonel-0.0.11-rc.5.tgz",
+      "bytes": 2178,
+      "sha256": "78e609d48d4fbed67bb2c3019a2f413d1f77a0a4903cf360e43df01c67023ce0"
+    }
+  ],
+  "localPackages": [
+    {
+      "version": "0.0.11-rc.7",
+      "target": "win32-x64",
+      "name": "armonel-win32-x64",
+      "file": "armonel-win32-x64-0.0.11-rc.7.tgz",
+      "bytes": 8209368,
+      "sha256": "0ec5d0ae04e3f7883a6a8e509182feb4fe138af0a95a47f85205cc7deab93a54",
+      "binary_sha256": "d72e81cde76fd69d193b9fd46da32d3a5c54c63fc0d55166b8f24985bd914fed"
+    }
+  ]
+}
