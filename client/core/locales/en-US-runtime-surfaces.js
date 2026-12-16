@@ -1,5 +1,15 @@
 (function (global) {
   const messages = {
+    "PR 授权受阻": "PR access denied",
+    "MR 授权受阻": "MR access denied",
+    "合并权限受阻": "Merge access denied",
+    "无代码改动": "No code changes",
+    "执行失败": "Execution failed",
+    "代码已提交。请检查仓库授权，在执行记录中重试当前关口。": "Code committed. Check repository access, then retry the current step in the execution log.",
+    "请检查仓库合并权限，在执行记录中重试当前关口。": "Check merge permissions, then retry the current step in the execution log.",
+    "与基线相比没有代码改动，尚未交付。请查看执行记录。": "No changes from the baseline. Check the execution log before submitting for review.",
+    "请查看执行记录，排除故障后重试当前关口。": "Check the execution log, fix the problem and retry the current step.",
+    "请联系执行人查看执行记录。": "Ask the assignee to check the execution log.",
     "批量认领": "Claim multiple",
     "全选当前结果": "Select all results",
     "已选 {value1} / {value2}": "{value1} of {value2} selected",

@@ -113,6 +113,8 @@ For repository issues you claim, if neither the project nor the Hub specifies a 
 
 If the Runner is starting or busy, or the source issue or remote branch is temporarily unavailable, the bot shows the reason and gradually increases the retry interval to about 15 minutes. Choose **Retry now** when connectivity returns. The bot retries only preflight checks confirmed to precede execution. Check the issue history if the dispatch outcome is uncertain. Closed issues and explicit repository access denials stop automatic retries.
 
+If the provider denies access to a PR or MR after the code is committed, the card stays in progress and shows the access problem. Restore the repository integration's permissions to read code and read and write pull or merge requests. The executor can then retry the current step in the issue's execution log. The workflow verifies and reuses the same commit and moves to review once the PR or MR and approval request exist.
+
 Under the default single-reviewer policy, the project owner who dispatched an agent can review its code for an imported issue without a local creator, requester or designated reviewer. The Hub verifies the repository mapping, execution receipts, branch and pinned commit. It rechecks unassigned reviews on startup. Existing policies still govern human contributions, multiple approvals, merges and deployments.
 
 The picker shows local runtimes that are ready and support standard permissions. The bot stops the current attempt if its runtime becomes unavailable or conflicts with a runtime pinned by the project.

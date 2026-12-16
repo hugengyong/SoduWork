@@ -677,6 +677,49 @@ class RepositoryIssueSyncTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(runner_hub, "call_sync", return_value=response):
                 await check("PREFLIGHT_FAILED", False)
 
+    async def _check_claim_review_retry(self, session, task, remote, headers, operations):
+        from app.connectors.github import GitHubHTTPError
+        from app.services import release_control, workflow_contracts
+
+        # This GET lists PRs after the implementation has pushed its verified commit.
+        with patch.object(remote, "pages", side_effect=GitHubHTTPError(403, "GET")):
+            for _ in range(5):
+                await workflow_engine.tick(session)
+                run = await session.scalar(select(am.WorkflowRun).execution_options(populate_existing=True))
+                if run.state == "failed":
+                    break
+        await session.refresh(task)
+        self.assertEqual(run.state, "failed")
+        self.assertEqual(task.status, "todo")
+        self.assertIn("GitHub", run.error)
+        self.assertIn("403", run.error)
+        self.assertIn("重试当前关口", run.error)
+        self.assertFalse(await session.scalar(select(am.ApprovalRequest.id)))
+        self.assertFalse(remote.writes)
+        self.assertEqual(operations.count("job.dispatch"), 1)
+        candidate = await release_control.latest_artifact(session, task.id, stream="delivery")
+        self.assertEqual(candidate.commit_sha, remote.head)
+        api = await workflow_engine.run_api(session, run)
+        review = next(node for node in api["nodes"] if node["type"] == "human_review")
+        self.assertTrue(review["diagnosis"]["retryable"])
+        self.assertEqual(review["output"]["failureKind"], "authorization")
+        self.assertEqual(review["output"]["failureCode"], "ISSUE_REVIEW_FORBIDDEN")
+        self.assertEqual(review["output"]["artifactVersionId"], candidate.id)
+        self.assertTrue(workflow_contracts.rework_forbidden(review["output"]))
+        self.assertTrue(workflow_contracts.terminal_failure(review["output"]))
+        await session.commit()
+        detail = await self.http.get(f"/api/v1/tasks/{task.id}", headers=headers)
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertEqual(detail.json()["requirementStage"], "delivering")
+        self.assertEqual(detail.json()["issueDeliveryBlock"], "review_access")
+        self.assertFalse(detail.json()["canSubmitReview"] or detail.json()["canReview"])
+
+        response = await self.http.post(f"/api/v1/plugin-runs/{run.id}/retry-gate",
+                                        headers=headers, json={"nodeKey": review["key"]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["node"]["attempt"], 2)
+        self.assertEqual(response.json()["node"]["type"], "human_review")
+
     async def _github_delivery(self, *, claimed):
         from app.connectors import github_pull_requests
         from app.connectors.github import _Client
@@ -805,6 +848,7 @@ class RepositoryIssueSyncTests(unittest.IsolatedAsyncioTestCase):
                         models.TaskEvent.kind == "issue.auto_dispatch_enrolled")))
                     await session.refresh(task)
                     await session.commit()
+                    await self._check_claim_review_retry(session, task, remote, headers, operations)
                 for _ in range(5):
                     await workflow_engine.tick(session)
                     gate = await session.scalar(select(am.ApprovalRequest).where(am.ApprovalRequest.action == "merge"))
@@ -814,6 +858,7 @@ class RepositoryIssueSyncTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(gate, await workflow_engine.run_api(session, run))
                 self.assertNotEqual(task.status, "done")
                 if claimed:
+                    self.assertEqual(operations.count("job.dispatch"), 1)
                     self.assertEqual(run.context["executionOverrides"]["implement"],
                                      {"agentKind": "local:codex", "fallbackMode": "strict"})
                     self.assertEqual([method for method, *_ in remote.writes], ["POST"])
@@ -825,6 +870,7 @@ class RepositoryIssueSyncTests(unittest.IsolatedAsyncioTestCase):
                     detail = await self.http.get(f"/api/v1/tasks/{task.id}", headers=headers)
                     self.assertEqual(detail.status_code, 200, detail.text)
                     self.assertEqual(detail.json()["workRouting"]["issueDelivery"]["pullRequest"], pull)
+                    self.assertNotIn("issueDeliveryBlock", detail.json())
                     self.assertTrue(detail.json()["issueDeliveryAwaitingMerge"])
                     self.assertEqual(detail.json()["requirementStage"], "reviewing")
                 else:

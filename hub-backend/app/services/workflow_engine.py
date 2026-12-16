@@ -2552,7 +2552,10 @@ async def tick(session: AsyncSession) -> dict:
                     e, workflow_contracts.WorkflowContractError) else ""
                 nr.state, nr.error, nr.finished_at = "failed", str(e)[:1200], _now()
                 if failure_kind:
-                    nr.output = workflow_contracts.failure_output(failure_kind)
+                    details = {}
+                    if isinstance(e, github_issue_pull_requests.ReviewAuthorizationError):
+                        details = {"failureCode": e.code, "artifactVersionId": e.artifact_id}
+                    nr.output = workflow_contracts.failure_output(failure_kind, **details)
                 _event(session, run_id, "node.failed", node_id=nr.id,
                        detail={"node": nr.node_key, "error": nr.error})
                 cfg = await _node_config(session, run, nr.node_key)

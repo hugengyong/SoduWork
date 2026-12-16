@@ -63,9 +63,11 @@
   }
   function cardLabels(task, ctx) {
     const kind = Object.hasOwn(R.kinds, task.kind) ? task.kind : 'other';
+    const blocked = R.blocked(task, ctx), delivery = blocked && R.deliveryProgress(task, ctx);
+    const hint = delivery?.issueBlocked ? ' title="' + esc(delivery.guidance) + '"' : '';
     return '<span class="rq-card-labels"><span class="rq-kind" data-kind="' + kind + '">' + R.kinds[kind] + '</span>' +
       (R.stage(task) === 'clarifying' ? '<span class="rq-flag">待补充</span>' : '') +
-      (R.blocked(task, ctx) ? '<span class="rq-flag">' + (R.deliveryProgress(task, ctx)?.text || (task.status === 'paused' ? '已暂停' : '执行异常')) + '</span>' : '') + '</span>';
+      (blocked ? '<span class="rq-flag"' + hint + '>' + (delivery?.text || (task.status === 'paused' ? '已暂停' : '执行异常')) + '</span>' : '') + '</span>';
   }
   function tags(task) {
     const values = [...new Set((Array.isArray(task.tags) ? task.tags : [])

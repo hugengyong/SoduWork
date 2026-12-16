@@ -3,6 +3,8 @@
   'use strict';
   let root = null, current = null, generation = 0, identityEpoch = 0, returnFocus = null;
   function eligible(task) {
+    // A failed Issue workflow resumes at its own gate, including when status has reset to todo.
+    if (task?.issueDeliveryBlock) return false;
     return global.ChatTaskController.isPickableTask(task?.canClaimExecution === true
       ? {...task, readOnly: false} : task);
   }

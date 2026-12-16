@@ -314,6 +314,38 @@ app.whenReady().then(async()=>{
   win.setContentSize(1400,1000);
   report.checks.push('filtered batch claim requires explicit selection and confirmation, guards permission changes and refreshes on partial conflict');
   await reload();await wait(180);
+  await js(`(()=>{
+    const task={...tasks[0],id:'issue-gate',origin:'github_issue',triageStage:'ready',requirementStage:'delivering',
+      title:'Issue review gate',ai:{state:'done'},issueDeliveryBlock:'review_access',
+      workRouting:{issueDelivery:{state:'started',runId:'issue-run'}}};
+    tasks.push(task);
+    SoduWorkAPI.taskTrace=async id=>{
+      const gate={id:'failed-gate',key:'review',type:'human_review',kind:'human_review',state:'failed',
+        diagnosis:{kind:'authorization',retryable:true,actionKey:'retry-gate'}};
+      return {card:{taskId:id,runId:'issue-run',stage:gate,canRetry:!!task.issueDeliveryBlock},
+        summary:{currentStageId:gate.id},stages:[gate],runs:[{id:'issue-run',state:'failed',nodes:[gate]}]};
+    };
+    SoduWorkAPI.retryTaskPluginGate=async (run,key)=>{
+      fixtureCalls.push(['retry',run,key]);delete task.issueDeliveryBlock;task.status='doing';return {ok:true};
+    };
+    RequirementsBoard.render(true);
+  })()`);
+  assert.equal(await js("document.querySelector('[data-hbid=issue-gate] .rq-flag').textContent"),'PR 授权受阻');
+  await click('[data-rq-open=issue-gate]');
+  assert.equal(await js("document.querySelector('[data-rq-execution]').open"),true);
+  assert.match(await js("document.querySelector('.rq-detail-next').textContent"),/代码已提交.*重试当前关口/);
+  await click('[data-tfd-action=retry-gate]');
+  assert.deepEqual(await js("fixtureCalls.filter(c=>c[0]==='retry')"),[['retry','issue-run','review']]);
+  assert.equal(await js("document.querySelector('.rq-delivery-state').textContent.includes('授权受阻')"),false);
+  await click('[data-rq-dismiss]');
+  await js(`Object.assign(tasks.find(t=>t.id==='issue-gate'),{readOnly:true,issueDeliveryBlock:'merge_access',myRoles:['assignee']});
+    RequirementsBoard.render(true)`);
+  await click('[data-rq-open=issue-gate]');
+  assert.equal(await js("document.querySelector('.rq-delivery-state').textContent"),'合并权限受阻');
+  assert.equal(await js("!!document.querySelector('[data-tfd-action=retry-gate]')"),false);
+  await click('[data-rq-dismiss]');
+  report.checks.push('failed Issue gates reveal the existing trace retry for the owner and stay read-only for other viewers');
+  await reload();await wait(180);
   await drag('ready-2','intake');
   assert.equal(await js('tasks.find(t=>t.id==="ready-2").triageStage'),'intake');
   await drag('ready-2','ready');
