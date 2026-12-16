@@ -74,7 +74,7 @@ async function categoryFixture(t, save) {
     },
   }
   const page = await createComponentHarness(new URL('../src/screens/PluginCategoryManager.jsx', import.meta.url), {
-    props: { open: true, onClose() {}, onSaved: (items) => changes.push(clone(items)) },
+    props: { onClose() {}, onSaved: (items) => changes.push(clone(items)) },
     dependencies: { '../api.js': { api }, '../ui.jsx': { Icon: 'Icon', Modal: 'Modal' },
       './plugin-category-manager.css': {} },
   })

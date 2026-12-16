@@ -1147,27 +1147,6 @@
     caption.append(name,hint); card.append(caption);
     return card;
   }
-  function localMediaFiles(source, files, types, limit) {
-    if (!source.startsWith('{') || source.length > limit) return null;
-    let value;
-    try { value = JSON.parse(source); } catch (_) { return null; }
-    if (!types.includes(value?.type) || Object.keys(value).some(name => !['type', 'items'].includes(name)) ||
-        !Array.isArray(value.items) || !value.items.length || value.items.length > 100 ||
-        (value.type !== 'gallery' && value.items.length !== 1)) return null;
-    const isMedia = value.type === 'video' ? isVideo : isImage;
-    const found = [];
-    for (const item of value.items) {
-      const url = item?.url;
-      if (typeof url !== 'string' || /[:\\?#\u0000-\u001f]/.test(url) ||
-          Object.keys(item).some(name => !['url', 'title'].includes(name))) return null;
-      const relative = url.replace(/^\.\//, '');
-      if (relative.split('/').some(part => !part || part === '.' || part === '..')) return null;
-      const matches = files.filter(file => file.artifactId && !file.deleted && isMedia(file) && file.relative === relative);
-      if (matches.length !== 1) return null;
-      found.push(matches[0]);
-    }
-    return { type: value.type, files: found };
-  }
   function localImageDeclaration(code) {
     const explicit = code.hasAttribute('data-local-media-declaration');
     if (!explicit && code.className && !code.classList.contains('language-soduwork-media') &&

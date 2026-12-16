@@ -18,7 +18,6 @@
   const SOURCE_LOCALE = 'zh-CN';
   const DEFAULT_LOCALE = 'en-US';
   const FALLBACKS = Object.freeze(Object.fromEntries(Object.entries(localeDefinitions).map(([id, item]) => [id, item.fallback || SOURCE_LOCALE])));
-  const KEY = 'locale';
   const DICT = {
     'zh-CN': {
       "releaseNotes.title": "SoduWork {version} · 此版本新内容",

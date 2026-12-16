@@ -506,24 +506,6 @@ function _renderMorePlugins() {
     module.appendChild(list);
     host.appendChild(module);
   }
-  async function _composeRecInstall(pluginId, item, input) {
-    try {
-      await SoduWorkAPI.setEnterprisePluginInstalled(pluginId, true, item.versionId || '');
-      try { await ctx._pluginMention?.refresh?.(); } catch (_) {}
-      try {
-        await ctx._pluginMention?.select(pluginId, () => true, { keepText: true });
-      } catch (_) { /* selection failure does not affect the install result */ }
-      if (typeof petSay === 'function') {
-        petSay('已安装「' + (item.name || '应用') + '」，可以直接发起对话。');
-      }
-      input && input.focus();
-    } catch (_) {
-      try { if (global.WorkComposer) WorkComposer.openPlugins(); } catch (_e) {}
-      if (typeof petSay === 'function') {
-        petSay('「' + (item.name || '应用') + '」需要在插件中心完成安装。');
-      }
-    }
-  }
 
 function _paintSetup() {
     if (global.ComposeRuntime) ComposeRuntime.paint(document);

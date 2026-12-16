@@ -43,8 +43,6 @@
   const BELL_CLAPPER = '<path d="M9.75 20a2.6 2.6 0 0 0 4.5 0"/>';
   const PEOPLE_HEADS = '<circle cx="8" cy="7.75" r="2.75"/><circle cx="17" cy="8.5" r="2.25"/>';
   const PEOPLE_SHOULDERS = '<path d="M3.25 20v-1.5a4.75 4.75 0 0 1 9.5 0V20M15.75 14.75a4.5 4.5 0 0 1 5 4.5V20"/>';
-  const TRAY_OUTLINE = '<path d="M5.5 5.75h13L21 12v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6Z"/>';
-  const TRAY_NOTCH = '<path d="M3 12h5.25L10 14.5h4l1.75-2.5H21"/>';
   const SETTINGS_TRACKS = '<path d="M3.5 7h2M10.5 7h10M3.5 17h10M18.5 17h2"/>';
   const SETTINGS_KNOBS = '<circle cx="8" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/>';
   const APP_BOX = '<path d="M4.25 13.25v6A1.5 1.5 0 0 0 5.75 20.75h12.5a1.5 1.5 0 0 0 1.5-1.5v-6"/>';
