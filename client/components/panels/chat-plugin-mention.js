@@ -84,6 +84,7 @@
     let catalog = [];
     let actions = [];
     let selected = [];
+    let creator = null;
     let selectedAction = null;
     let query = null;
     let active = 0;
@@ -220,16 +221,33 @@
       if (!menu.hidden) navigation.place(menu, host, eventRoot);
     }
 
-    function renderStrip() {
+    const builtIn = (rows, id) => rows.find(row => row.pluginId === id && row.builtIn);
+    // Creation persists only its routing choices. The same catalog supplies the
+    // plugin chip and the picker selection without copying it into ordinary drafts.
+    function selectedPlugins(showStatus = false) {
+      if (!creator) return selected.slice();
+      const { pluginId } = creator;
+      const rows = selected.filter(row => row.pluginId !== pluginId);
+      const item = builtIn(catalog, pluginId);
+      if (item) rows.unshift(item);
+      else if (showStatus) rows.unshift({ pluginId, name: _uiText(loading ? '正在加载插件…' : '创建助手不可用，内容已保留，请重试') });
+      return rows;
+    }
+
+    function renderStrip(persist = true) {
       strip.replaceChildren();
-      strip.hidden = !selectedAction && !selected.length;
-      const rows = selectedAction ? [selectedAction].concat(selected) : selected;
+      const rows = selectedPlugins(true);
+      if (selectedAction) rows.unshift(selectedAction);
+      strip.hidden = !rows.length;
       rows.forEach((item) => {
         const action = isAction(item);
+        const binding = !action && creator?.pluginId === item.pluginId ? creator : null;
+        // Creator inputs are collected in chat, so do not open a second parameter sheet.
+        const hasForm = !action && !binding && item.inputs?.length;
         const chip = document.createElement('span');
         chip.className = 'nplugin-chip' + (action ? ' is-action' : '');
         chip.dataset.kind = action ? 'action' : 'plugin';
-        if (!action && item.inputs && item.inputs.length) {
+        if (hasForm) {
           chip.classList.add('has-form');
           chip.setAttribute('role', 'button');
           chip.tabIndex = 0;
@@ -252,7 +270,7 @@
         label.textContent = model.displayText(item, 'name', _uiText);
         const hint = document.createElement('small');
         hint.textContent = action ? '工作表单' : '插件';
-        if (!action && item.inputs && item.inputs.length) {
+        if (hasForm) {
           const plan = prepareConversationInputs(item.inputs, currentInputText(), inputDrafts.get(item.pluginId),
             currentInputContext());
           hint.textContent = plan.missing.length ? '\u9700\u8865\u5145' :
@@ -265,6 +283,7 @@
         remove.textContent = '×';
         remove.addEventListener('click', (event) => {
           event.stopPropagation();
+          if (binding) { binding.exit(); return; }
           if (!action && eventRoot && eventRoot.PluginInputSheet) eventRoot.PluginInputSheet.close(item.pluginId);
           if (action) selectedAction = null;
           else {
@@ -285,7 +304,7 @@
         }
       });
       // Persist plugin selection, removal, and parameter edits immediately as draft changes.
-      if (typeof o.onChange === 'function') o.onChange();
+      if (persist && typeof o.onChange === 'function') o.onChange();
     }
 
     function row(item, index) {
@@ -434,7 +453,7 @@
             loadedAt = Date.now();
             reconcileSelection(payload);
             break;
-          } while (query || selected.length);
+          } while (query || selected.length || creator);
         } catch (error) {
           failed = String(error && error.message || error || '加载失败');
           if (catalog.length && failed) {
@@ -443,6 +462,7 @@
           }
         } finally {
           loading = false;
+          if (!destroyed && creator) renderStrip(false);
           if (!destroyed) renderMenu();
         }
       });
@@ -628,7 +648,7 @@
           renderStrip();
         }
       }
-      if (query || selected.length) void load(true);
+      if (query || selected.length || creator) void load(true);
     };
     const onLocaleChanged = () => { renderStrip(); renderMenu(); };
 
@@ -640,7 +660,27 @@
     eventRoot?.addEventListener('soduwork-locale-change', onLocaleChanged);
 
     return {
-      selected: () => selected.slice(),
+      setCreator(item) {
+        if (!creator && !item) return;
+        creator = item;
+        if (creator) void load(!builtIn(catalog, creator.pluginId) || Date.now() - loadedAt > 5000);
+        renderStrip(false);
+      },
+      async resolveCreator(pluginId, values, text, attachmentNames) {
+        const revision = catalogRevision;
+        const rows = normalizeCatalog(await o.catalog({ fresh: true }));
+        if (destroyed || revision !== catalogRevision) return null;
+        const item = builtIn(rows, pluginId);
+        if (!item || item.enabled === false || !availability(item, currentProjectId()).available) return null;
+        // A manually selected creator may be targeting a different host. Do
+        // not replace its prior instructions with catalog defaults on resume.
+        if (values === null) return { pluginId, name: item.name, version: item.version, scopeLabel: scope(item) };
+        const prepared = prepareConversationInputs(item.inputs, text, values, { attachmentNames });
+        if (prepared.missing.length) return null;
+        return { pluginId, name: item.name, version: item.version, scopeLabel: scope(item),
+          inputValues: { ...prepared.values, ...values } };
+      },
+      selected: () => selectedPlugins(),
       draft: () => selected.map(item => ({
         pluginId: item.pluginId, name: item.name, version: item.version,
         key: item.key, qualifiedKey: item.qualifiedKey, scopeLabel: scope(item),

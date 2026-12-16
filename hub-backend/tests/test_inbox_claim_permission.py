@@ -80,12 +80,41 @@ class InboxClaimPermissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(row.get("claimedByMe"), expected)
         self.assertIs(detail.json().get("claimedByMe"), expected)
 
+    async def test_save_receipt_and_notification_preserve_a_verified_claim(self):
+        from app.services import task_notifications
+
+        claim = await self.call("POST", "team/inbox/pool-task/claim", "peer", json={})
+        self.assertEqual(claim.status_code, 200, claim.text)
+        await self.assert_claim("pool-task", "peer", True)
+        async with self.sessions.begin() as session:
+            self.clients["another"] = Client(id="another", user_ref="peer", auth_state="active")
+            session.add(self.clients["another"])
+        self.published.reset_mock()
+        saved = await self.call("PATCH", "tasks/pool-task", "peer", json={"title": "Edited"})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertIs(saved.json()["projectionPending"], True)
+        self.assertIs(saved.json()["claimedByMe"], True)
+        self.published.assert_not_awaited()
+
+        self.assertTrue(await task_notifications.run_once(self.sessions))
+        updates = {call.args[0]: call.args[1]["task"] for call in self.published.await_args_list
+                   if call.args[1].get("type") == "task.updated"}
+        self.assertEqual(updates["peer"]["title"], "Edited")
+        self.assertIs(updates["peer"]["claimedByMe"], True)
+        self.assertIs(updates["another"]["claimedByMe"], False)
+        await self.assert_claim("pool-task", "peer", True)
+        await self.assert_claim("pool-task", "another", False)
+
     async def test_owner_clearing_then_self_assigning_does_not_revive_the_claim(self):
         response = await self.call("POST", "team/inbox/pool-task/claim", "peer", json={})
         self.assertEqual(response.status_code, 200, response.text)
+        response = await self.call("PATCH", "tasks/pool-task", "peer", json={"title": "Still claimed"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIs(response.json().get("claimedByMe"), True)
         for assignee in (None, "peer"):
             response = await self.call("PATCH", "tasks/pool-task", "peer", json={"assigneeUserId": assignee})
             self.assertEqual(response.status_code, 200, response.text)
+            self.assertIs(response.json()["claimedByMe"], False)
         await self.assert_claim("pool-task", "peer", False)
 
     async def test_claim_projection_uses_latest_ownership_event_in_one_batch(self):

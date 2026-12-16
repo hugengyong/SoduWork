@@ -259,8 +259,14 @@ async def decorate(session, client, task, api, *, context=None, prepared=None, e
     review_ids = {key: api.pop(key) for key in ("reviewRequestId", "reviewArtifactId") if key in api}
     execution = await task_access.can_view(session, client, task)
     authority = await can_manage(session, client, task, context, prepared=prepared)
+    claimed = prepared.claimed if prepared is not None else None
     if "requirementEditBlocked" not in api:
         from . import requirement_edit_policy
+        if edit_facts is None and prepared is None:
+            edit_facts, has_claim = await requirement_edit_policy.response_facts(session, task)
+            # A claim still requires the full account, device and ownership checks below.
+            if not has_claim:
+                claimed = set()
         await requirement_edit_policy.decorate_many(session, [task], [api], facts=edit_facts)
     editable = authority and not api.get("requirementEditBlocked", False)
     content = public_content(task)
@@ -330,7 +336,6 @@ async def decorate(session, client, task, api, *, context=None, prepared=None, e
     api["canClaimExecution"] = execution and task_execution_claim.available(task, client, api)
     issues = prepared.repository_issues if prepared is not None else await repository_issue_access.projection(
         session, client, [task])
-    claimed = prepared.claimed if prepared is not None else None
     if claimed is None:
         claimed = await task_execution_claim.claimed_ids(session, client, [(task, api)])
     api["claimedByMe"] = task.id in claimed

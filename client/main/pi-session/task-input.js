@@ -198,6 +198,13 @@ async function reworkFileRequirement(identity, route, task, receipt, requestId) 
 
 async function prepare(identity, taskId, conversationId, turnId, instruction, requested = {}, runtime) {
   if (!identity || !identity.hub) throw new Error('请先连接 SoduWork 服务');
+  // Capture the confirmed route before the first Hub read, including for
+  // clients that only submitted a name. Never infer it from a different model.
+  let providerId = requested.modelProviderId;
+  if (!providerId && requested.model && !requested.reuseConversation) {
+    providerId = require('../../core/requirement-session-context').confirmedProvider(
+      requested.model, runtime?.handle?.snapshot?.()?.modelSelection);
+  }
   const route = '/tasks/' + encodeURIComponent(taskId);
   const task = await request(identity, route);
   const bot = requested.requirementBot;
@@ -498,7 +505,13 @@ async function prepare(identity, taskId, conversationId, turnId, instruction, re
     executor: spec.mode,
     ...(spec.mode === 'native' && !reuse ? { modelName: capturedModel.source === 'device'
       ? capturedModel.name : String(spec.model || '') } : {}),
+    // Keep a named Hub choice stable if the active provider changes while
+    // preparing attachments. Device references resolve through the local store.
+    ...(spec.mode === 'native' && !reuse && capturedModel.source === 'managed' && spec.model &&
+      requested.model === spec.model && typeof providerId === 'string'
+      ? { modelProviderId: providerId } : {}),
     controlled: spec.mode === 'native' ? null : controlled.create({ task: receipt.task || task, spec, scope,
+      connectorUserText: String(instruction || ''),
       request: async (route, body) => request(await freshIdentity(), route, body) }),
     ...(startReceipt ? { onStarted: async () => {
       executionStarted = true;

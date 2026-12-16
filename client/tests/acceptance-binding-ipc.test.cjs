@@ -36,6 +36,7 @@ function fixture(t) {
     '../requirement-diagnostics.cjs': require('../main/requirement-diagnostics.cjs'),
     '../device-auth-request': require('../main/device-auth-request'),
     './skill-turn': require('../main/pi-session/skill-turn'),
+    './creation-turn.cjs': require('../main/pi-session/creation-turn.cjs'),
     '../conversation/requirement-context': require('../main/conversation/requirement-context'),
     '../conversation/acceptance-session': require('../main/conversation/acceptance-session'),
     './app-mcp-grant.cjs': { nativePluginId: () => '', guardSend() {} },

@@ -837,7 +837,7 @@
       ? String(_sessionId || _draftKey || _ref).trim()
       : '';
     const nextDraftKey = inputFiles.length ? 'file-input' : String(chatId || launchOptions.sessionId || launchOptions.conversationId ||
-      activeDraftKey || 'new').trim() || 'new';
+      homeDraft?.key || activeDraftKey || 'new').trim() || 'new';
     if (chatId && (_ref || _sessionId || _busy) && (String(chatId) !== _sessionId || (_busy && !_ref))) reset();
     else if (chatId && String(chatId) !== _sessionId) {
       // New navigation invalidates earlier asynchronous history restoration, even from an empty page.
@@ -864,6 +864,7 @@
     const chatRoot = _mount();
     if (chatRoot?.dataset?.firstSendDraftId) delete chatRoot.dataset.firstSendDraftId;
     if (!first) _restoreConversationDraft(_draftKey);
+    if (first && homeDraft?.creation) global.SoduWorkCreation?.resume(context, { ...homeDraft.creation, key: undefined });
     if (inputFiles.length) _messageAttachments?.addReferences(inputFiles);
     if (global.WorkIntent) WorkIntent.showGoal(chatRoot, _sessionOptions, 'nchat');
     if (cachedSnapshot) {
@@ -1058,6 +1059,7 @@
     if (global.ChatWorkbenchAnnotations) ChatWorkbenchAnnotations.detach();
     if (_pluginMention) _pluginMention.destroy();
     _pluginMention = null;
+    global.SoduWorkCreation?.reset(context);
     if (global.ChatChrome) ChatChrome.reset();
     const host = document.getElementById('cpChat');
     if (host) host.innerHTML = '';
@@ -1175,6 +1177,14 @@
     }
   }
   global.NativeChat = {
+    creationReceipt(ref, kind) {
+      const creator = global.SoduWorkCreation;
+      const state = creator?.current(context);
+      if (ref !== _ref || state?.kind !== kind) return;
+      return () => {
+        if (ref === _ref && state === creator.current(context)) creator.exit(context, state);
+      };
+    },
     async focusApproval(taskId, approvalId) {
       const id = String(taskId || '');
       await _loadCollabTask(id);

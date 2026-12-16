@@ -46,9 +46,11 @@ test('ordinary messages stay queued across workflow approval, transient failure 
   const pause = new Promise(r => { release = r; });
   const q = createTurnQueue(), messages = [], states = [];
   const adapter = create({ task: { id: 't', title: 'Task' }, spec: { mode: 'workflow', context: {}, bindingId: 'b' },
+    connectorUserText: 'use #production',
     scope: { conversationId: 'c', turnId: 'turn' }, wait: async () => { await pause; },
     request: async (url, body) => {
-      if (body) { dispatched++; assert.equal(body.instruction, 'full material'); return { id: 'r' }; }
+      if (body) { dispatched++; assert.equal(body.instruction, 'full material');
+        assert.ok(!Object.hasOwn(body, 'connectorUserText')); return { id: 'r' }; }
       reads++;
       if (reads === 1) return { id: 'r', state: 'waiting_human', nodes: [{ state: 'succeeded' }] };
       if (reads === 2) throw Error('temporary network loss');
@@ -97,11 +99,12 @@ test('the queued Runner dispatch retains the exact preview even when the preview
   for (const inputManifest of [undefined, [], [{id: 'file', name: 'brief.txt', size: 1, sha256: 'digest'}]]) {
     const spec = executionSpec({repoId: 'repo'}, {agentId: 'runner:node:pi', inputManifest});
     let sent;
-    const adapter = create({task: {id: 't'}, spec, scope: {}, request: async (_url, body) => {
+    const adapter = create({task: {id: 't'}, spec, scope: {}, connectorUserText: 'use #production', request: async (_url, body) => {
       if (body) { sent = body; return {issueId: 'ref'}; }
       return {ref: 'ref', status: 'done', items: []};
     }});
-    await adapter.execute({appendTaskMessage() {}, taskExecutionChanged() {}}, 'work', []);
+    await adapter.execute({appendTaskMessage() {}, taskExecutionChanged() {}}, 'work #embedded-document-label', []);
+    assert.equal(sent.connectorUserText, 'use #production');
     assert.equal(Object.hasOwn(sent, 'inputManifest'), inputManifest !== undefined);
     assert.deepEqual(sent.inputManifest, inputManifest);
   }

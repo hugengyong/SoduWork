@@ -178,6 +178,75 @@
       '<span>打开后加载可用插件…</span></div></section>';
   }
 
+  // Snapshot a single visible message selection before the add button changes focus.
+  function messageSelection() {
+    const selection = global.getSelection?.();
+    if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
+    const range = selection.getRangeAt(0);
+    const body = range.startContainer.parentElement?.closest('#nchatList .ntext, #nchatList .nbubble');
+    if (!body || !body.contains(range.endContainer)) return null;
+    return { body, range: range.cloneRange() };
+  }
+
+  function bindCreation(button, popup, close, { onCreate, scope, isConnecting } = {}) {
+    if (!button || !popup || !onCreate || !global.SoduWorkCreation) return;
+    const items = [['plugin', '制作插件', '将选中内容做成插件'], ['skill', '创建技能', '将选中内容做成技能'], ['connector', '添加连接']];
+    let selection;
+    if (scope) button.addEventListener('pointerdown', () => {
+      selection = popup.hidden ? messageSelection() : null;
+    });
+    button.addEventListener('click', event => {
+      popup.querySelector('[data-creation-menu]')?.remove();
+      const quote = scope && (event.detail ? selection : messageSelection());
+      selection = null;
+      if (!popup.hidden) return;
+      const owner = scope?.();
+      const rows = items.filter(([kind]) => global.SoduWorkCreation.enabled(kind));
+      if (!rows.length) return;
+      const section = document.createElement('section');
+      section.className = 'wc-more-section';
+      section.dataset.creationMenu = '';
+      function row() {
+        const group = document.createElement('div');
+        group.className = 'wc-more-section-head';
+        section.append(group);
+        return group;
+      }
+      const group = row();
+      for (const [kind, title, withSelection] of rows) {
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.dataset.createKind = kind;
+        action.textContent = tx(quote && withSelection ? withSelection : title);
+        action.addEventListener('click', () => {
+          if (popup.hidden || scope?.() !== owner || !global.SoduWorkCreation.enabled(kind)) return close();
+          if (quote && withSelection && (!quote.body.isConnected || !quote.body.contains(quote.range.commonAncestorContainer))) return close();
+          const brief = quote && withSelection ? quote.range.toString().trim() : '';
+          close();
+          onCreate(kind, brief);
+        });
+        group.append(action);
+      }
+      if (isConnecting?.() && global.SoduWorkCapabilities?.openPlatform) {
+        const auth = row();
+        for (const [provider, label] of [['feishu', '飞书扫码'], ['wecom', '企业微信扫码'], ['dingtalk', '钉钉授权']]) {
+          const action = document.createElement('button');
+          action.type = 'button';
+          action.dataset.creationPlatform = provider;
+          action.textContent = tx(label);
+          action.addEventListener('click', () => {
+            if (popup.hidden || scope() !== owner || !isConnecting()) return close();
+            close();
+            if (provider === 'dingtalk') onCreate('connector', tx('连接「钉钉」'));
+            else global.SoduWorkCapabilities.openPlatform(provider);
+          });
+          auth.append(action);
+        }
+      }
+      popup.insertBefore(section, popup.querySelector('.wc-more-section'));
+    }, true);
+  }
+
   function pluginRows(items, selection) {
     if (!items.length) return '<span>还没有安装插件，可以从「查看全部」中添加。</span>';
     const selected = new Set((selection || []).map(item => item.pluginId));
@@ -661,6 +730,7 @@
       if (button) button.setAttribute('aria-expanded', 'false');
     };
     const moreButton = next && next.querySelector('#nchatMore');
+    bindCreation(moreButton, morePop, closeMore, options);
     const loadPlugins = morePop ? chatPluginMenu(next, closeMore, options) : null;
     if (moreButton && morePop) moreButton.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -747,7 +817,7 @@
 
   global.WorkComposer = { html, replace, upgradeChat, contextButton, permissionLabel, permissionInfo, permissionAppearance, syntaxHint, executionMode, syncExecutionMenu, closeExecutionMenu,
     openPlugins, pluginSection, pluginRows, loadMenuPlugins, peekMenuPlugins, menuPluginRevision,
-    bindMoreKeyboard, handleModelListKey, screenshotRow, bindScreenshot, placeMore, placeRuntime, syncRuntimePicker, permissionAnchor, bindPlaceholder, icons: ICONS };
+    bindCreation, bindMoreKeyboard, handleModelListKey, screenshotRow, bindScreenshot, placeMore, placeRuntime, syncRuntimePicker, permissionAnchor, bindPlaceholder, icons: ICONS };
   global.addEventListener('resize', () => {
     document.querySelectorAll('.cp-runtime-pop.show').forEach(popup =>
       placeRuntime(popup.parentElement.querySelector('#cpRuntime'), popup));

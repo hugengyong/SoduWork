@@ -1587,6 +1587,31 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
       }
       currentIdentity = current;
     } catch (error) { return { ok: false, reason: String(error.message || error) }; }
+    // Inspect only the selected IDs. The host resolves executable instructions
+    // later, after dequeue, under the session's then-current permissions.
+    const rawPluginObjects = Array.isArray(rawOptions && rawOptions.plugins)
+      ? rawOptions.plugins : [];
+    const rawPluginIds = Array.isArray(rawOptions && rawOptions.pluginIds)
+      ? rawOptions.pluginIds : [];
+    const selectedPluginIds = (rawPluginObjects.length ? rawPluginObjects : rawPluginIds)
+      .map(item => String(item && typeof item === 'object' ? item.pluginId || '' : item || '').trim()).filter(Boolean);
+    const clearing = rawOptions?.clearPluginSelection === true || rawOptions?.pluginSelection === 'clear';
+    const creation = require('./creation-turn.cjs');
+    if (creation.containsTemplate(text, rawOptions) ||
+        rawAttachments?.length && await require('./attachments').hasCredentialFile(rawAttachments))
+      return { ok: false, accepted: false, notSent: true, reason: creation.templateWarning };
+    const effectiveIds = clearing ? [] : selectedPluginIds.length
+      ? [...new Set(selectedPluginIds)] : s.snapshot?.().activePlugins || [];
+    const creating = creation.selected(effectiveIds);
+    if (creating) {
+      const invalid = creation.check(effectiveIds, { ...rawOptions, skills: selectedSkills, pluginInputs }, text);
+      if (invalid) return { ...invalid, accepted: false, notSent: true };
+      if (s.taskRef || s.taskIds?.length || rawOptions?.taskId || rawOptions?.workflowContinuation ||
+          s.usageSourceType === 'automation' || require('./app-mcp-grant.cjs').nativePluginId(s) || _cloudHandoff.guard(s))
+        return { ok: false, accepted: false, notSent: true, reason: '请另开普通对话进行创建。' };
+      try { rawAttachments = await require('./creation-inputs.cjs').prepare(rawAttachments); }
+      catch (error) { return { ok: false, accepted: false, notSent: true, reason: error.message }; }
+    }
     try {
       if (session.get(ref) !== s) throw Error('账号已切换，请重新打开会话');
       if (_cloudHandoff.guard(s)) {
@@ -1680,13 +1705,7 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
        the turn actually starts (including queued turns). */
     // Own-app identity comes from the verified native composer, never page text.
     // Renderer plugin objects/ids remain selection keys, not executable guidance.
-    const rawPluginObjects = Array.isArray(rawOptions && rawOptions.plugins)
-      ? rawOptions.plugins : [];
-    const rawPluginIds = Array.isArray(rawOptions && rawOptions.pluginIds)
-      ? rawOptions.pluginIds : [];
     const ownAppId = require('./app-mcp-grant.cjs').nativePluginId(s);
-    const selectedPluginIds = (rawPluginObjects.length ? rawPluginObjects : rawPluginIds)
-      .map(item => String(item?.pluginId || item || '').trim()).filter(Boolean);
     let selectedAppId;
     try {
       selectedAppId = ownAppId ? await require('../app-conversation-connection.cjs').association(app, selectedPluginIds, { identityOf: sendIdentityOf || identityOf }) : '';
@@ -1697,9 +1716,7 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
       if (item && typeof item === 'object') return String(item.pluginId || '').trim();
       return String(item || '').trim();
     }).filter(Boolean))].slice(0, 3);
-    const clearPluginSelection = Boolean(rawOptions &&
-      (rawOptions.clearPluginSelection === true || rawOptions.pluginSelection === 'clear' ||
-        (taskLifecycle && assignmentPluginId === '' && !pluginIds.length)));
+    const clearPluginSelection = clearing || (taskLifecycle && assignmentPluginId === '' && !pluginIds.length);
     const sendOptions = {
       ...(automationTurn ? { source: 'automation' } : {}),
       ...(taskTurn?.acceptanceOnly ? { beforeTurn: taskTurn.beforeTurn, afterTurn: taskTurn.afterTurn,
@@ -1709,7 +1726,8 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
         beforeTurn: taskTurn.beforeTurn, afterTurn: taskTurn.afterTurn, beforeRetry: taskTurn.beforeRetry,
         ...(taskTurn.onStarted ? { onStarted: taskTurn.onStarted } : {}), retry: rawOptions.retry === true,
         executor: taskTurn.executor, controlled: taskTurn.controlled,
-        ...(typeof taskTurn.modelName === 'string' ? { modelName: taskTurn.modelName } : {}) } : {}),
+        ...(typeof taskTurn.modelName === 'string' ? { modelName: taskTurn.modelName } : {}),
+        ...(typeof taskTurn.modelProviderId === 'string' ? { modelProviderId: taskTurn.modelProviderId } : {}) } : {}),
       pluginIds,
       pluginInputs,
       ...(clearPluginSelection ? { clearPluginSelection: true } : {}),
@@ -1761,6 +1779,9 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
     try {
       if (session.get(ref) !== s) throw Error('账号已切换，请重新打开会话');
       await require('./app-mcp-grant.cjs').guardSend(s, sendOptions);
+      if (!clearPluginSelection && (creating || creation.selected(sendOptions.pluginIds)) &&
+          sendOptions.pluginIds[0] !== effectiveIds[0])
+        throw Error('创建助手已变化，请确认后重新发送。');
       if (session.get(ref) !== s) throw Error('账号已切换，请重新打开会话');
     }
     catch (error) { return { ok: false, reason: error.message }; }
@@ -1785,7 +1806,7 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
       try { await rawOptions.nativeRelayGuard(); }
       catch (error) { return { ok: false, accepted: false, reason: String(error.message || error) }; }
     }
-    if (!workflowTurn && rawOptions?.skills == null && s.ui?.selectedSkills?.length) {
+    if (!workflowTurn && !creating && rawOptions?.skills == null && s.ui?.selectedSkills?.length) {
       const active = (s.ui.skills || []).filter(row => s.ui.selectedSkills.includes(row.name));
       require('./skill-failure-context.cjs').prepared(s, sendOptions.submissionId, active);
     }

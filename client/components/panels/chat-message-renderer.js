@@ -648,6 +648,7 @@
   function _render() {
     const el = ctx._mount();
     if (!el) return;
+    global.SoduWorkCreation?.resume(ctx);
     const draft = ctx._composerRework?.();
     let reworkMode = el.querySelector('[data-chat-rework]');
     if (draft && !reworkMode) {
@@ -1266,6 +1267,8 @@
       ChatOutputLinks.hydrateVideos(list, ctx._outs || [], { ref: ctx._ref, api: ctx._api() });
     }
     global.ChatDeliveries?.hydrate(list, { ref: ctx._ref, api: ctx._api(), snapshot: ctx._snap });
+    global.SoduWorkCreationDialogue?.sync(ctx, list, settledNow && !busy && !failed && !paused &&
+      !budgetStopped && !quotaBlocked && !sessionOpenFailure && !pluginAuthorizationBlocked);
     if (global.ChatTools && typeof ChatTools.linkifyOutputs === 'function') {
       ChatTools.linkifyOutputs(list, ctx._outs, String(ctx._ref || '') + '\u0000' + (ctx._outAt || ''), ctx._snap);
     }

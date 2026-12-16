@@ -8,6 +8,7 @@
 const fs = require('fs/promises');
 const path = require('path');
 const os = require('node:os');
+const secretFile = require('../../core/connector-secret-file');
 const { isSvgAttachment } = require('../conversation/svg-source.cjs');
 
 const MAX_FILES = 20;
@@ -97,9 +98,41 @@ async function writeInput(dir, name, write) {
   throw new Error('附件重名过多');
 }
 
+// A renamed template must not become a conversation input. Check a bounded
+// prefix before staging, including for native picker paths and clipboard bytes.
+async function hasCredentialFile(items) {
+  if (!Array.isArray(items)) return false;
+  for (const item of items.slice(0, MAX_FILES)) {
+    if ([item?.name, item?.filename, item?.path].some(secretFile.named)) return true;
+    const data = item?.data;
+    if (data != null) {
+      // Typed arrays may be hundreds of megabytes. Inspect their view without
+      // duplicating the entire payload during both admission and staging.
+      const bytes = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : data instanceof ArrayBuffer ? data : bytesFromTransport(data);
+      if (secretFile.marked(bytes)) return true;
+    }
+    const source = String(item?.path || '').trim();
+    if (!source) continue;
+    let file;
+    try {
+      const actual = await fs.realpath(source);
+      if (secretFile.named(actual)) return true;
+      if (!(await fs.stat(actual)).isFile()) continue;
+      file = await fs.open(actual, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
+      const head = Buffer.alloc(1024);
+      const { bytesRead } = await file.read(head, 0, head.length, 0);
+      if (secretFile.marked(head.subarray(0, bytesRead))) return true;
+    } catch { /* The existing attachment pipeline reports inaccessible files. */ }
+    finally { await file?.close(); }
+  }
+  return false;
+}
+
 async function stage(cwd, rawItems, options) {
   const release = require('../work-preview-app-attachments.cjs').protect(rawItems);
   try {
+    if (rawItems?.length && await hasCredentialFile(rawItems)) throw Error(secretFile.warning);
     const result = await stageFiles(cwd, rawItems, options);
     if (Array.isArray(rawItems) && rawItems.some(item => String(item?.sourceRef || '').startsWith('app-input:')) && result.files.length !== rawItems.length)
       throw Error('应用附件未完整复制，请重新选择后发送');
@@ -259,5 +292,5 @@ async function readImage(target, acceptsSize) {
   } finally { await input.file.close(); }
 }
 
-module.exports = { stage, prompt, images, analysisImageMime, readImage, openInput, safeName, inside, bytesFromTransport,
+module.exports = { stage, prompt, images, analysisImageMime, readImage, openInput, safeName, inside, bytesFromTransport, hasCredentialFile,
   MAX_FILES, MAX_BYTES, IMAGE_BYTES };

@@ -1,6 +1,7 @@
 (function (global) {
   'use strict';
   const context = {
+    creationStarter: true,
     get _rememberComposeDraft() { return _rememberComposeDraft; },
     get makeDraft() { return submitStarter; },
     get _openRequirementPicker() { return _openRequirementPicker; },
@@ -569,7 +570,12 @@
     const resolveSeq = ++_pluginResolveSeq;
     let initialPlugins = [];
     try {
-      if (selectedPlugins.length) {
+      if (homeDraft?.creation?.kind) {
+        _pluginResolveBusy = true;
+        const item = await global.SoduWorkCreation.resolve(context, homeDraft.creation, text, _attachments?.names() || []);
+        if (!item || !current()) return false;
+        initialPlugins = [item];
+      } else if (selectedPlugins.length) {
         _pluginResolveBusy = true;
         const prepared = await _pluginMention.resolve(
           chatId || '', (intentOptions && intentOptions.projectId) || '', text, {
@@ -777,9 +783,18 @@
     const fileIdentity = file => global.ConversationAttachments?.fileIdentity?.(file) ?? file;
     const submittedIdentities = submittedFiles.map(fileIdentity);
     const submittedSkills = _skillPicker?.selected() || [];
+    const creators = global.SoduWorkCreation;
+    const chatMode = !creators || (_intent?.current?.(originalText)?.mode || 'chat') === 'chat';
+    const creation = creators?.prepare(context, originalText, submittedFiles,
+      !_entryContextPrompts.length && chatMode && originalText === submittedInput);
+    if (creation === false) return;
+    if (creation?.kind && !chatMode) {
+      global.petSay?.('请先退出创建再切换对话模式');
+      return;
+    }
     const sameHomeDraft = () => {
       const files = _attachments?.files?.() || [];
-      return input?.value === submittedInput &&
+      return (!creators || creators.current(context) === creation) && input?.value === submittedInput &&
         files.length === submittedIdentities.length && files.every((file, i) => fileIdentity(file) === submittedIdentities[i]) &&
         JSON.stringify(_skillPicker?.selected() || []) === JSON.stringify(submittedSkills);
     };
@@ -885,7 +900,8 @@
         ...(intent.mode === 'goal' ? {
         intent: 'goal', goal: intent.goal, acceptance: intent.acceptance,
         } : {}),
-      }, { text: originalText, files: submittedFiles, isCurrent: sameHomeDraft });
+      }, { text: originalText, files: submittedFiles, isCurrent: sameHomeDraft,
+        ...(creation ? { creation: creation.kind ? creation : undefined, key: creators.draftKey(context) } : {}) });
       if (accepted && _intent) _intent.reset();
     }
     if (!accepted || !currentWorkEntry()) return;
@@ -976,6 +992,7 @@
        * project context. Never infer ownership from the previous conversation.
        */
       const sessionOptions = { ...q };
+      if (global.SoduWorkCreation?.starter(context, q) === false) return false;
       if (global.SessionMemoryEntry) SessionMemoryEntry.set(q);
       advanceStarterView();
       _pluginResolveSeq += 1;
@@ -1002,7 +1019,16 @@
       _loadSetup();
       if (global.NativeChat) NativeChat.reset();
       const input = p.querySelector('#cpInput');
-      if (input && (historyDraft || q.prefill)) {
+      const trial = global.SoduWorkCreation?.current?.(context)?.skillTrial;
+      if ((q.creation || q.pluginTrial || trial) && global.SoduWorkCreation) {
+        _intent?.reset();
+        _restoreComposeDraft();
+        if (trial && _skillPicker) _skillPicker.restore([trial, ..._skillPicker.selected()]);
+        if (input && !input.value && q.prefill) {
+          input.value = String(q.prefill).slice(0, 50000);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      } else if (input && (historyDraft || q.prefill)) {
         _clearComposeDraft();
         _restoreComposeDraft();
         input.value = historyDraft ? q.historyDraftText : String(q.prefill).slice(0, 50000);
@@ -1197,6 +1223,7 @@
     return openComposePanel(payload);
   }
   global.addEventListener?.('soduwork-data-scope-changed', () => {
+    global.SoduWorkCreation?.reset(context);
     _capabilityEpoch++; _skillIconSeq++;
     _capabilities = []; _skills = [];
     _skillPicker?.setItems([]);

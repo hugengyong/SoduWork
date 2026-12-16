@@ -4,6 +4,7 @@
 const sessionHelpers = require('./session-helpers');
 const modelErrors = require('./model-errors');
 const drawingDelivery = require('./drawing-delivery.cjs');
+const creation = require('./creation-turn.cjs');
 
 function create(ctx) {
   const {
@@ -68,6 +69,9 @@ async send(text, turnAttachments, sendOptions) {
               reason: '插件没能在发送前完成授权：' + String(error?.message || error) };
           }
         }
+        const rejected = creation.check(effectivePluginIds, turn, rawText);
+        if (rejected) return rejected;
+        const creating = creation.selected(effectivePluginIds);
         const imageChoice = turn.modelName === undefined ? ctx.modelSelection.capture() : turn.modelName;
         if (require('./image-model').imageChoice(imageChoice)) {
           if (ctx.opts.readOnly) return { ok: false, retrySafe: true, reason: '当前是只读会话，请切换为可读写权限后再生成图片' };
@@ -150,6 +154,7 @@ async send(text, turnAttachments, sendOptions) {
         const turnPlugins = pluginContext.compact(resolvedPlugins.items);
         const pluginGrant = resolvedPlugins.grant || null;
         const pluginAuthorization = pluginContext.authorization(turnPlugins, {
+          requestedIds: effectivePluginIds,
           capabilityIds: ctx.opts.capabilityIds,
           readOnly: ctx.opts.readOnly,
           mcpServers: pluginGrant && pluginGrant.servers,
@@ -246,10 +251,12 @@ async send(text, turnAttachments, sendOptions) {
         try {
           const turnCancelled = () => interrupted() || ctx.closed || ctx.goalCancelled;
           const stopped = () => turnCancelled() || Boolean(ctx.run.stopReason);
-          connectors = await require('./connector-turn.cjs').prepare(resolvedPlugins.applicationUnavailable
-            ? { ...ctx.opts, resolveConnectors: undefined } : ctx.opts, stopped, pluginGrant?.servers || []);
+          connectors = await require('./connector-turn.cjs').prepare(creating || resolvedPlugins.applicationUnavailable
+            ? { ...ctx.opts, resolveConnectors: undefined } : ctx.opts, stopped, pluginGrant?.servers || [],
+            { text: rawText, turn, plugins: resolvedPlugins.items });
           if (stopped()) return { ok: true, cancelled: true, manualStop: true };
-          restoreSkills = skillTurn.installPi(ctx.piSession, ctx.resources, selectedSkills);
+          if (connectors.blocked) return connectors.blocked;
+          restoreSkills = skillTurn.installPi(ctx.piSession, ctx.resources, selectedSkills, creating);
           ctx.turnReadScope = ctx.resourceReads.combine(ctx.resourceReads.create(resolvedPlugins.readRoots || []), selectedSkills.readScope);
           if (runAsGoal && !continuing && profile.kind !== 'conversation') {
             ctx._beginGoalTurn();
@@ -321,6 +328,8 @@ async send(text, turnAttachments, sendOptions) {
               materialUnderstanding.eligible ? materialUnderstanding.prompt : ''].filter(Boolean).join('\n\n'));
           if (guide) releaseReminder = ctx.resources.remindForPrompt?.(modelPrompt, guide);
           await ctx.beginTurnJournal(turn);
+          if (ctx.activeTurnJournal && effectivePluginIds.includes(creation.MCP_STUDIO_ID))
+            ctx.activeTurnJournal.mcpStudio = true;
           // Native recovery remains part of the original logical submission.
           if (!(turn.internal && turn.runtimeRecovery) || !ctx.run.pluginGenerationTurn)
             ctx.run.pluginGenerationTurn = { permissionRevision: ctx.accessPolicy?.revision };

@@ -123,6 +123,7 @@
     const input = document.getElementById('nchatInput');
     if (input) input.value = '';
     _withConversationDraftRestore(() => {
+      global.SoduWorkCreation?.reset(ctx);
       ctx._messageAttachments?.clear(); ctx._pluginMention?.clear(); ctx._skillPicker?.clear();
     });
     _flushConversationDrafts();
@@ -169,7 +170,7 @@
     if (!storage) return;
     try {
       const rows = [...ctx._conversationDrafts.entries()]
-        .filter(([, row]) => !row.rework || row.rework.owner)
+        .filter(([, row]) => (!row.rework || row.rework.owner) && !row.memoryOnly)
         .sort((a, b) => a[1].updatedAt - b[1].updatedAt)
         .slice(-30)
         .map(([key, row]) => ({ key, text: String(row.text || ''), skills: _skillDraftNames(row.skills),
@@ -201,7 +202,7 @@
       _scheduleDraftStorage();
     }
   }
-  function _rememberConversationText(key, value, selections) {
+  function _rememberConversationText(key, value, selections, creating = false) {
     if (restoringDraft) return;
     _loadConversationDrafts();
     const resolvedKey = draftKey(key || _draftKeyForCurrentSession());
@@ -212,9 +213,13 @@
     const existing = ctx._conversationDrafts.get(resolvedKey)?.rework;
     const storedRework = existing?.owner === owner ? existing : null;
     const rework = resolvedKey === ctx._sessionId ? _composerRework() : storedRework;
+    const memoryOnly = global.ConnectorSecretFile?.marked(text) || global.SoduWorkCreationDialogue?.active(ctx) ||
+      (creating || resolvedKey.startsWith('create:') || global.SoduWorkCreation?.intent(text) ||
+      ctx._conversationDrafts.get(resolvedKey)?.memoryOnly) && global.CreationCredentials?.contains(text);
     if (text.trim() || skills.length || rework?.owner || firstSendRetry && (attachmentDrafts.get(resolvedKey)?.length ||
         keepsEmptyFirstSend(resolvedKey, firstSendRetry)))
       ctx._conversationDrafts.set(resolvedKey, { text, skills, updatedAt: Date.now(),
+        ...(memoryOnly ? { memoryOnly: true } : {}),
         ...(rework?.owner ? { rework } : {}), ...(firstSendRetry ? { firstSendRetry } : {}) });
     else ctx._conversationDrafts.delete(resolvedKey);
     while (ctx._conversationDrafts.size > 30) {
@@ -251,7 +256,8 @@
       sum + (file.nativeReference ? 0 : Number(file.size) || 0), 0);
     while (attachmentDrafts.size > 30 || retainedBytes() > 256 * 1024 * 1024)
       attachmentDrafts.delete(attachmentDrafts.keys().next().value);
-    _rememberConversationText(resolvedKey, _composerText(controls), controls.skills?.selected?.() || []);
+    _rememberConversationText(resolvedKey, _composerText(controls), controls.skills?.selected?.() || [],
+      global.SoduWorkCreation?.selected(plugins) || (controls.creating ?? Boolean(global.SoduWorkCreation?.current(ctx)?.kind)));
   }
   function _conversationDraftText(key) {
     _loadConversationDrafts();

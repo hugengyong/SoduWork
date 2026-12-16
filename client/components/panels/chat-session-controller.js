@@ -929,6 +929,18 @@
     if (!el) return false;
     const input = el.querySelector('#nchatInput');
     if (textOverride == null && !sendOptions?.taskId && !sendOptions?.taskExecution &&
+        global.SoduWorkCreationDialogue?.active(ctx)) {
+      if (sendOptions?.annotationBatch?.notes?.length) {
+        global.petSay?.('请先取消当前操作，再发送批注');
+        return false;
+      }
+      return global.SoduWorkCreationDialogue.reply(ctx, input);
+    }
+    if (global.ConnectorSecretFile?.marked(textOverride ?? input?.value)) {
+      global.petSay?.(global.ConnectorSecretFile.warning);
+      return false;
+    }
+    if (textOverride == null && !sendOptions?.taskId && !sendOptions?.taskExecution &&
         global.PluginDebugCard?.canContinue?.(ctx._ref)) return _sendPausedWorkflow(input, sendOptions);
     // Keyboard and shortcut submissions follow the same catalog gate as the button.
     // Programmatic tasks still use the authoritative preflight below.
@@ -1063,6 +1075,10 @@
     const appAttachments = !useComposer && Array.isArray(sendOptions?.attachments) ? sendOptions.attachments : [];
     const attachmentNames = fromComposer ? ctx._messageAttachments.names() : appAttachments.length ? appAttachments.map(file => file.name) : ctx._pendingAttachmentNames.slice();
     if (!typed.trim() && !attachmentNames.length) return false;
+    const creators = global.SoduWorkCreation;
+    const creation = fromComposer && !requestedTaskId && !annotations.length
+      ? creators?.prepare(ctx, originalText, ctx._messageAttachments.files(), !draftRework && originalText === composerInput) : undefined;
+    if (creation === false) return false;
     if (fromComposer && !draftRework && !annotations.length && global.ChatWorkActions && typeof ChatWorkActions.route === 'function') {
       const routed = await ChatWorkActions.route({
         text: typed, requestedAt:sendOptions?.requestedAt, attachmentNames, attachments: ctx._messageAttachments,
@@ -1117,7 +1133,12 @@
           ...(reworkSession ? { reworkSession: true, ...(reworkRequestId ? { expectedReworkRequestId: reworkRequestId } : {}) } : {}) } : undefined);
     const selectedPlugins = fromComposer && ctx._pluginMention ? ctx._pluginMention.selected() : []; let resolvedPlugins = Array.isArray(sendOptions && sendOptions.plugins) ? sendOptions.plugins.slice() : [];
     try {
-      if (!resolvedPlugins.length && selectedPlugins.length) {
+      if (creation?.kind && !resolvedPlugins.length) {
+        ctx._pluginResolveBusy = true;
+        const item = await creators.resolve(ctx, creation, typed, attachmentNames);
+        if (!item || input?.value !== composerInput || input?.dataset?.editRevision !== composerRevision) return false;
+        resolvedPlugins = [item];
+      } else if (!resolvedPlugins.length && selectedPlugins.length) {
         ctx._pluginResolveBusy = true;
         const prepared = await ctx._pluginMention.resolve(
           ctx._sessionId || ctx._ref, ctx._sessionOptions.projectId || '', typed, { attachmentNames });
@@ -1364,6 +1385,7 @@
         plugins: resolvedPlugins,
         sentAt,
         projectId: sendProjectId,
+        ...(creation?.exit && !resolvedPlugins.length ? { clearPluginSelection: true } : {}),
         inputPreparation: sendOptions?.inputPreparation || {
           userText: composerText,
           ...( !composerText.trim() && attachmentRefs.length ? { fallback: true } : {}),
@@ -1391,6 +1413,7 @@
       if (failedDraft.requirement && r) failedDraft.requirement.deliveryState = r.ok ? 'accepted' : 'rejected';
       if (!currentSendScope()) return false;
       if (r?.ok === false) sendOptions?.onRefusal?.(r.reason);
+      if (r?.ok && currentSendView() && creation?.exit) creators.sent(ctx, creation);
       if (r?.ok && priorFailure?.draft.text === draftText &&
           (priorFailure.draft.requirement?.taskId || '') === (failedDraft.requirement?.taskId || '') &&
           ctx._failedConversationDrafts.get(sendDraftKey) === priorFailure) ctx._failedConversationDrafts.delete(sendDraftKey);
