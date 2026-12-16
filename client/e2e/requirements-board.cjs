@@ -405,7 +405,8 @@ app.whenReady().then(async()=>{
   await click('[data-tfd-acceptance-session=auto]');
   assert.equal(await js('!!document.querySelector(".rq-detail")'),false);
   assert.deepEqual(await js('fixtureCalls.find(c=>c[0]==="acceptance-chat")[2]'),{
-    source:'acceptance',forceNew:false,acceptanceSession:true,acceptanceMode:'auto',approvalId:'review-1',acceptanceInstruction:''});
+    source:'acceptance',forceNew:false,acceptanceSession:true,acceptanceMode:'auto',
+    approvalId:'review-1',acceptanceArtifactVersionId:'artifact-1',acceptanceInstruction:''});
   // Board and detail share one acceptance entry: reopen the requirement, then
   // choose the mode inside its acceptance card instead of creating a second
   // direct SoduWork button/session from the board.

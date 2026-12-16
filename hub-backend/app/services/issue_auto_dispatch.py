@@ -557,7 +557,7 @@ async def dispatch_claimed(session: AsyncSession, task_id: str, user_id: str, cl
             # Never invite a retry after a start or an uncertain handoff.
             from . import requirement_edit_policy
             current = await session.get(models.Task, task_id, populate_existing=True)
-            if not claim.matches(current):
+            if current is None or not claim.matches(current):
                 return _preflight("NOT_READY")
             if (await requirement_edit_policy.facts_many(session, [current]))[task_id][1]:
                 return _preflight("NOT_READY")

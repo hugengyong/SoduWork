@@ -78,7 +78,6 @@
 .rq-controls{display:flex;align-items:center;gap:8px;padding:10px 24px;border-bottom:1px solid var(--line);min-height:56px;flex-shrink:0;background:var(--bg-0)}
 .rq-scopes{display:flex;gap:3px;flex-shrink:0;padding-right:12px;border-right:1px solid var(--line)}
 .rq-scopes button{border:0;background:transparent;border-radius:8px;padding:8px 10px;white-space:nowrap;display:flex;align-items:center;gap:6px}
-.rq-scopes button.on,.rq-scopes button:hover{color:var(--accent);background:var(--action-subtle,var(--accent-soft))}
 .rq-scopes b{font-size:max(var(--font-min-readable, 14.5px), 11px);font-weight:500;color:var(--ink-3);font-variant-numeric:tabular-nums;padding:1px 4px;border-radius:4px;background:color-mix(in srgb,var(--ink) 4%,transparent)}
 .rq-scopes button.on b{color:inherit;background:color-mix(in srgb,var(--accent) 9%,transparent)}
 .rq-search{display:flex;align-items:center;gap:8px;min-width:64px;max-width:260px;flex:1 1 160px;height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;margin-left:auto;color:var(--ink-3);box-sizing:border-box;background:color-mix(in srgb,var(--bg-1) 65%,var(--bg-0))}
@@ -341,8 +340,8 @@ html[data-desk-panel="workspace"] .rq-detail :is(input,textarea,select):not([dat
 .rq-source .rq-description{margin-top:10px}
 .rq-view-switch{display:flex;flex-shrink:0;border:1px solid var(--line);padding:2px;border-radius:8px;gap:2px}
 .rq-view-switch button{display:grid;place-items:center;width:30px;height:28px;border:0;border-radius:5px;background:transparent;color:var(--ink-3)}
-.rq-view-switch button:is(.on,:hover),.rq-filter-toggle:is(.on,:hover,:has(~ .rq-filters:popover-open)),
-.rq-menu-toggle:is(:hover,:has(~ .rq-menu:not(.rq-filters):popover-open)){background:var(--action-subtle,var(--accent-soft));color:var(--rq-emphasis)}
+.rq-scopes button:is(.on,:hover),.rq-view-switch button:is(.on,:hover),.rq-filter-toggle:is(.on,:hover,:has(~ .rq-filters:popover-open)),
+.rq-menu-toggle:is(:hover,:has(~ .rq-menu:not(.rq-filters):popover-open)){background:var(--action-subtle,var(--accent-soft));color:var(--accent)}
 .rq-filter-toggle{anchor-name:--rq-filter;display:flex;align-items:center;gap:5px;height:34px;border:1px solid var(--line);background:transparent;border-radius:8px;padding:0 9px;white-space:nowrap}
 .rq-filter-toggle b{font-size:max(var(--font-min-readable, 14.5px), 11px);font-weight:500}.rq-filter-toggle b:empty{display:none}
 .rq-filters{position-anchor:--rq-filter;width:270px}

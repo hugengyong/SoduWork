@@ -995,7 +995,7 @@ async def _execute_ai(session: AsyncSession, run: am.WorkflowRun, nr: am.NodeRun
         session, task.id, exclude_names=input_exclusions)
     access, device = await _claimed_issue_access(session, run, task, nr.node_type, kind)
     if access:
-        if (picked.get("clientId") != device.id or selection["resolvedKind"] != kind
+        if (device is None or picked.get("clientId") != device.id or selection["resolvedKind"] != kind
                 or (picked.get("runnerOwnerUserId") and picked["runnerOwnerUserId"] != device.user_ref)):
             raise workflow_contracts.WorkflowConfigurationError("接单设备或执行底座已变化，请重新安排执行")
         extra["issueExecutionAccess"] = access
