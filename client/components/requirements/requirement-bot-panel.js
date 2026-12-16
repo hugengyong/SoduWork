@@ -22,17 +22,19 @@
   function status(name, tasks, jobs, agentId) {
     const eligible = tasks.filter(t => B.eligible(name, t, false, agentId));
     if (!eligible.length) return name === 'review' ? global.RequirementBotReview.idleReason(tasks) : executionIdleReason(tasks);
-    const byKey = new Map(jobs.filter(j => j.mode === name).map(j => [j.key, j.status]));
+    const byKey = new Map(jobs.filter(j => j.mode === name).map(j => [j.key, j]));
     const counts = new Map();
-    let reason;
+    let reason, retry;
     for (const task of eligible) {
-      const key = B.keyFor(name, task), state = byKey.get(key) || 'waiting';
+      const key = B.keyFor(name, task), job = byKey.get(key), state = job?.status || 'waiting';
       counts.set(state, (counts.get(state) || 0) + 1);
+      if (state === 'waiting' && job?.retryAt && job.preflightCode) retry ||= B.reason(key, job);
       if (state === 'blocked') {
         const route = name === 'execute' && task.workRouting?.issueDelivery;
-        reason ||= B.reason(key) || (route?.state === 'pending' && route.detail);
+        reason ||= B.reason(key, job) || (route?.state === 'pending' && route.detail);
       }
     }
+    if (retry) return retry + '，将自动重试' + (counts.has('blocked') ? ' · ' + counts.get('blocked') + ' 项受阻' : '');
     if (reason) return counts.get('blocked') === 1 ? reason : counts.get('blocked') + ' 项受阻 · ' + reason;
     return [
       counts.has('blocked') && counts.get('blocked') + ' 项受阻，可在卡片重试',
@@ -104,6 +106,8 @@
       enabled ? status(mode, B.tasksNow(), state.jobs, agentId) : '');
     const hint = host.querySelector('[role=status]');
     hint.hidden = !message; hint.textContent = message; hint.title = message;
+    const check = host.querySelector('.rbot-recheck');
+    check.hidden = mode !== 'execute' || !usable || !pluginReady || !B.delayedClaims(state).length;
     host.querySelector('.rbot-note').hidden = mode !== 'execute' || !pluginId;
     if (select.dataset.agent !== agentId || select.dataset.access !== accessMode) {
       select.dataset.agent = agentId;
@@ -183,8 +187,10 @@
       '<div class="rbot-access"><span id="rbotAccessLabel">完全访问</span>' +
       '<button type="button" role="switch" aria-labelledby="rbotAccessLabel" aria-checked="false" ' +
       'title="允许读写文件和执行命令，关闭后使用标准权限"></button></div></div>' +
-      '<div role="status" hidden></div>';
+      '<div class="rbot-feedback"><div role="status" hidden></div>' +
+      '<button type="button" class="rbot-recheck" hidden>立即重试</button></div>';
     document.body.append(host);
+    host.querySelector('.rbot-recheck').onclick = () => { B.retryIdle(); sync(); };
     [select, plugin] = host.querySelectorAll('select');
     [toggle, access] = host.querySelectorAll('[role=switch]');
     const save = change => {

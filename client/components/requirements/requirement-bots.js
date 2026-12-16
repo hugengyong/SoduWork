@@ -53,6 +53,7 @@
     if (!manual) {
       const claimed = t.claimedByMe === true || legacyClaim === true && t.claimedByMe === undefined;
       if (!claimed || !t.assigneeUserId || t.assigneeUserId !== api()?.clientAuthSnapshot?.()?.user?.id) return false;
+      if (t.hasExecutionHistory || t.requirementEditBlocked || t.maintenanceBlocked) return false;
     }
     if (t.status !== 'todo' || global.Requirements.stage(t) !== 'ready' || t.canClaim ||
         !Number.isSafeInteger(t.requirementVersion) || t.requirementVersion < 1 ||
@@ -130,11 +131,11 @@
     if (old.status !== 'blocked' || old.id !== task.id || old.version !== task.requirementVersion ||
         !idleClaim(task)) return false;
     if (!('agentId' in old)) return old.project === project(task);
-    // The first upgrade could check a claim before the Runner finished its
-    // initial scan. Only those recovery jobs lacked an initial retry counter.
-    // New receipts persist it before dispatch, so a failure cannot loop.
-    return old.recheckIdleClaim === true && old.manual === false && old.retries === undefined &&
-      sameOptions(old, config);
+    // Older recovery jobs either predated the retry counter or retained a
+    // preflight deadline after exhaustion. New terminal receipts have neither
+    // shape. Recheck the idle projection again immediately before dispatch.
+    return old.recheckIdleClaim === true && old.manual === false && sameOptions(old, config) &&
+      (old.retries === undefined || old.retries === 2 && Number.isFinite(old.retryAt));
   }
   function enqueue(task, manual = false, mode = 'execute') {
     return addJob(task, manual, mode, false);
@@ -196,6 +197,39 @@
   }
   const retryRead = {ok:false, reason:'未能核对需求，请检查连接'};
   const retryPreflight = {ok:false, reason:'执行机或仓库暂未就绪，请检查后重试'};
+  // Only the Hub can confirm that no workflow was started. Never trust
+  // retry hints from an agent, a failed POST or a local execution session.
+  const transient = new Map([
+    ['DEVICE_STARTING','执行机正在扫描底座'], ['DEVICE_UNAVAILABLE','执行机暂不可用'],
+    ['ISSUE_UNAVAILABLE','暂时无法查询来源 Issue'], ['BRANCH_UNAVAILABLE','暂时无法读取远端分支'],
+  ]);
+  const preflightReasons = new Map([...transient,
+    ['DETAIL_UNAVAILABLE','暂时无法读取需求详情'],
+    ['ISSUE_FORBIDDEN','无权读取来源 Issue'], ['ISSUE_NOT_FOUND','找不到来源 Issue'],
+    ['BRANCH_FORBIDDEN','请检查仓库访问权限'], ['BRANCH_INVALID','请检查仓库地址和目标分支'],
+    ['ISSUE_INVALID','请检查 Issue 来源和仓库配置'], ['ISSUE_CLOSED','来源 Issue 已关闭'],
+    ['CLAIM_FORBIDDEN','当前设备无执行权限'], ['AGENT_UNAVAILABLE','请检查底座安装和登录状态'],
+    ['WORKFLOW_UNAVAILABLE','请检查项目交付流程'], ['PREFLIGHT_FAILED','项目流程预检未通过'],
+    ['NOT_READY','请核对需求状态和执行设置'], ['BUSY','需求正在派发'],
+  ]);
+  function delayedClaims(state) {
+    if (!state.execute.enabled || !ready()) return [];
+    const currentTasks = new Map(tasksNow().map(t => [t.id,t]));
+    return state.jobs.filter(item => {
+      const t = currentTasks.get(item.id);
+      return item.mode === 'execute' && !item.manual && item.status === 'waiting' && item.retryAt > Date.now() &&
+        (transient.has(item.preflightCode) || item.preflightCode === 'DETAIL_UNAVAILABLE') && sameOptions(state.execute, item) &&
+        eligible('execute', t, false, item.agentId) && idleClaim(t) && keyFor('execute', t) === item.key;
+    });
+  }
+  function retryIdle() {
+    const scope = storage(), state = read(scope), jobs = delayedClaims(state);
+    if (!jobs.length) return 0;
+    for (const item of jobs) delete item.retryAt;
+    if (!save(state, scope)) return 0;
+    schedule();
+    return jobs.length;
+  }
   function temporaryReadError(error) {
     if (error?.retryable === false) return false;
     if (error?.status) return [408,429,500,502,503,504].includes(error.status);
@@ -213,7 +247,14 @@
     try { task = await api().getTask(item.id); }
     catch (error) {
       // A failed GET cannot have started work. Never retry ambiguous sends.
-      if (!item.manual && temporaryReadError(error)) return retryRead;
+      if (!item.manual && temporaryReadError(error)) {
+        // No dispatch was attempted. Only extend the read budget when the
+        // board still confirms this exact claim has no execution history.
+        const task = item.mode === 'execute' && tasksNow().find(t => t.id === item.id);
+        if (task && eligible('execute', task, false, adapterId) && idleClaim(task) && item.key === keyFor('execute', task))
+          return {ok:false, retry:retryPreflight, code:'DETAIL_UNAVAILABLE', reason:retryRead.reason};
+        return retryRead;
+      }
       return {ok:false, reason:'未能核对需求，请检查连接或权限'};
     }
     if (!isCurrent() || !eligible(item.mode, task, item.manual, adapterId, item.legacyClaim) ||
@@ -230,10 +271,15 @@
       // The project workflow owns permissions on unclaimed manual assignments.
       const result = await api().dispatchClaimedIssue(task, adapterId, {requireClaim,
         ...(task.claimedByMe === true ? {accessMode:item.accessMode} : {})});
-      // These two Hub receipts are returned before a workflow can be created.
+      if (result?.state === 'started') return {ok:true};
+      const code = result?.preflightCode;
       if (requireClaim && result?.state === 'pending' &&
-          ['DEVICE_UNAVAILABLE', 'SOURCE_UNAVAILABLE'].includes(result.reason)) return retryPreflight;
-      return {ok:result?.state === 'started', reason:result?.detail || '尚未启动项目流程'};
+          ['DEVICE_UNAVAILABLE', 'SOURCE_UNAVAILABLE'].includes(result.reason)) {
+        if (code === undefined && result.retryable === undefined) return retryPreflight;
+        if (result.retryable === true && transient.has(code) && idleClaim(task))
+          return {ok:false, retry:retryPreflight, code};
+      }
+      return {ok:false, code, reason:result?.detail || preflightReasons.get(code) || '尚未启动项目流程'};
     }
     return execute().run(task, {...options, artifactOnly:route(task) === 'artifact'});
   }
@@ -261,7 +307,8 @@
         existing.set(next.key, next);
       }
     }
-    const item = state.jobs.find(j => j.status === 'waiting' && !(j.retryAt > Date.now()));
+    const waiting = j => j.status === 'waiting' && !(j.retryAt > Date.now());
+    const item = state.jobs.find(j => waiting(j) && !j.retries) || state.jobs.find(waiting);
     if (!item) return;
     // Persist before any native call. An interrupted/ambiguous start is never replayed.
     item.status = 'starting';
@@ -274,14 +321,21 @@
     const latest = state.jobs.find(j => j.key === item.key && j.at === item.at);
     if (latest) {
       const config = state[item.mode];
-      const retry = (result === retryRead || result === retryPreflight) && (latest.retries || 0) < 2 &&
-        config.enabled && sameOptions(config, item);
+      const preflight = result?.retry === retryPreflight;
+      const retry = config.enabled && sameOptions(config, item) &&
+        (preflight || (result === retryRead || result === retryPreflight) && (latest.retries || 0) < 2);
       latest.status = retry ? 'waiting' : result?.ok ? 'started' : 'blocked';
+      delete latest.retryAt;
+      delete latest.preflightCode;
+      if (item.mode === 'execute' && preflightReasons.has(result?.code)) latest.preflightCode = result.code;
       if (retry) {
         latest.retries = (latest.retries || 0) + 1;
-        latest.retryAt = Date.now() + refreshMs;
+        // A busy Runner or a temporary outage can last longer than two scans.
+        // Back off to one probe every 15 minutes until the selected device recovers.
+        latest.retryAt = Date.now() + refreshMs * Math.min(15, 2 ** Math.max(0, latest.retries - 2));
+        if (preflight) latest.recheckIdleClaim = true;
       }
-      // Persist only the decision, keep error messages in this window.
+      // Persist only allowlisted codes, never provider text or project details.
       if (!result?.ok && !retry) {
         const reason = String(result?.reason || '请查看需求详情').slice(0, 130);
         reasons.set(item.key, reason);
@@ -328,5 +382,7 @@
     if (event.key === storage()) { global.RequirementBotPanel?.sync(); schedule(); }
   });
   global.RequirementBots = { read, configure, validAgent, available, plugins, selectedPlugins, eligible, enqueue, cancel, keyFor, route, ready, tasksNow,
-    reason: key => reasons.get(key), claimed, schedule, previousReview };
+    reason: (key, item) => reasons.get(key) ||
+      preflightReasons.get((item || read().jobs.find(j => j.key === key))?.preflightCode),
+    delayedClaims, retryIdle, claimed, schedule, previousReview };
 })(window);

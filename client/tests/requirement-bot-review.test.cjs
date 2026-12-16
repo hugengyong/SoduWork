@@ -125,6 +125,9 @@ test('execution status distinguishes an empty queue from an unavailable runtime 
   assert.match(status([], [], 'execute'), /暂无.*认领/);
   assert.match(status([{ ...task, repoId: '' }], [], 'execute'), /交付方式/);
   assert.match(status([task], [], 'execute'), /待启动/);
+  const pending = {...job, status:'waiting', preflightCode:'BRANCH_UNAVAILABLE', retryAt:Date.now()+30000};
+  assert.match(status([task], [pending], 'execute'), /远端分支.*自动重试/);
+  assert.match(status([task], [{...job,preflightCode:'ISSUE_CLOSED'}], 'execute'), /Issue 已关闭/);
   queue.reason = () => '所选底座未就绪，请检查安装和登录状态';
   assert.match(status([task], [job], 'execute'), /所选底座未就绪/);
   queue.reason = () => '';

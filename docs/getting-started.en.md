@@ -107,6 +107,12 @@ Each bot can use one enabled conversation plugin that requires no additional inp
 3. Click the robot in the pending review column, choose a review runtime and enable automatic review. It checks current and future deliveries assigned to you against each acceptance criterion. Imported issues without structured criteria can use an acceptance list or a Markdown checklist in the issue body. Review missing criteria, incomplete evidence and decisions requiring human judgement manually. Turning a bot off or changing its runtime leaves active runs alone. Use the card menu to start, retry or cancel a queued item.
 4. For code changes, open the PR or MR from the requirement details. Work stays in review until a person authorizes the merge, the provider confirms it and the source issue closes.
 
+To claim several issues, filter the pool and choose **Claim multiple**. Select specific issues or all current results, then check the count and execution permissions before confirming. Issues already claimed by someone else or outside your permissions are skipped.
+
+For repository issues you claim, if neither the project nor the Hub specifies a model, the bot uses the same authorized default model on your device as a manual dispatch. If authorization expires, renew it on that device.
+
+If the Runner is starting or busy, or the source issue or remote branch is temporarily unavailable, the bot shows the reason and gradually increases the retry interval to about 15 minutes. Choose **Retry now** when connectivity returns. The bot retries only preflight checks confirmed to precede execution. Check the issue history if the dispatch outcome is uncertain. Closed issues and explicit repository access denials stop automatic retries.
+
 Under the default single-reviewer policy, the project owner who dispatched an agent can review its code for an imported issue without a local creator, requester or designated reviewer. The Hub verifies the repository mapping, execution receipts, branch and pinned commit. It rechecks unassigned reviews on startup. Existing policies still govern human contributions, multiple approvals, merges and deployments.
 
 The picker shows local runtimes that are ready and support standard permissions. The bot stops the current attempt if its runtime becomes unavailable or conflicts with a runtime pinned by the project.

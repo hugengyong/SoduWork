@@ -250,6 +250,92 @@ test('confirmed preflight waits retry only with a fresh claim, without starving 
   assert.equal(calls.length,3);
 });
 
+test('a temporary detail outage can outlast three scans only for a confirmed idle claim',async()=>{
+  const f=fixture(), read=f.api.getTask;
+  Object.assign(f.task,{claimedByMe:true,hasExecutionHistory:false});
+  let unavailable=true;
+  f.api.getTask=async id=>{
+    if (unavailable) throw Object.assign(Error('busy'),{status:503});
+    return read(id);
+  };
+  f.bot.configure('execute',enabled('pi'));await f.drain();await f.tick();await f.tick();
+  assert.equal(f.bot.read().jobs[0].status,'waiting');
+  assert.equal(f.calls.length,0);
+  unavailable=false;
+  assert.equal(f.bot.retryIdle(),1);
+  await f.drain();await f.tick();
+  assert.deepEqual(f.calls,[['issue','one','pi']]);
+});
+
+test('confirmed temporary branch failures survive a restart, back off and recover without a second start',async()=>{
+  const f=fixture();
+  Object.assign(f.task,{claimedByMe:true,hasExecutionHistory:false});
+  let attempts=0;
+  const dispatch=async(t,id,opts)=>{
+    assert.equal(opts.requireClaim,true);
+    return ++attempts===5 ? {state:'started'} : {state:'pending',reason:'SOURCE_UNAVAILABLE',
+      preflightCode:'BRANCH_UNAVAILABLE',retryable:true,detail:'private backend details'};
+  };
+  f.api.dispatchClaimedIssue=dispatch;
+  f.bot.configure('execute',enabled('pi'));await f.drain();await f.tick();await f.tick();
+  assert.equal(attempts,3);
+  const [old]=f.bot.read().jobs;
+  assert.equal(old.status,'waiting');
+  assert.ok(old.retryAt>f.ctx.Date.now()+60000);
+  assert.doesNotMatch([...f.records.values()].join(''),/private backend/);
+  const second=fixture(f.records);
+  Object.assign(second.task,f.task);second.api.dispatchClaimedIssue=dispatch;
+  assert.match(second.bot.reason(old.key),/分支/);
+  second.fire('focus');await second.drain();assert.equal(attempts,3);
+  for(let i=0;i<24;i++) await second.tick();
+  assert.equal(attempts,5);
+  assert.equal(second.bot.read().jobs[0].status,'started');
+  assert.equal(second.bot.reason(old.key),undefined);
+});
+
+test('retry now rechecks idle claims, never retries closed issues or uncertain dispatches automatically',async()=>{
+  const f=fixture();
+  Object.assign(f.task,{claimedByMe:true,hasExecutionHistory:false});
+  for(const id of ['closed','unknown','disabled','lost','invalid','reassigned','cancel','history'])
+    f.ctx.tasks.push({...f.task,id});
+  f.api.dispatchClaimedIssue=async t=>{
+    f.calls.push(t.id);
+    if (t.id==='lost') throw Error('network');
+    if (t.id==='closed') return {state:'skipped',preflightCode:'ISSUE_CLOSED',retryable:false};
+    if (f.calls.length>f.ctx.tasks.length) return {state:'started'};
+    return {state:'pending',reason:'DEVICE_UNAVAILABLE',retryable:t.id!=='disabled',
+      preflightCode:t.id==='unknown'?'unknown secret':t.id==='invalid'?'ISSUE_FORBIDDEN':'DEVICE_STARTING'};
+  };
+  f.bot.configure('execute',enabled('pi'));await f.drain();
+  f.ctx.tasks.find(t=>t.id==='reassigned').claimedByMe=false;
+  f.ctx.tasks.find(t=>t.id==='history').hasExecutionHistory=true;
+  assert.ok(f.bot.cancel(f.bot.keyFor('execute',f.ctx.tasks.find(t=>t.id==='cancel'))));
+  assert.equal(f.bot.retryIdle(),1);
+  await f.drain();
+  for(let i=0;i<12;i++)await f.tick();
+  assert.deepEqual(f.calls.slice(f.ctx.tasks.length),['one']);
+  assert.equal(f.bot.retryIdle(),0);
+  assert.doesNotMatch([...f.records.values()].join(''),/unknown secret/);
+});
+
+test('only idle, positively rechecked claims from the old exhausted preflight queue recover once',async()=>{
+  const f=fixture();
+  Object.assign(f.task,{claimedByMe:true,hasExecutionHistory:false});
+  const config={enabled:true,agentId:'pi',accessMode:'full',pluginId:''};
+  const jobs=[];
+  for(const [id,patch] of [['one'],['canceled',{status:'canceled'}],['manual',{manual:true}],
+    ['newer',{accessMode:'standard'}],['uncertain',{status:'starting'}],['other',{recheckIdleClaim:false}]]){
+    const t={...f.task,id};
+    if (id!=='one') f.ctx.tasks.push(t);
+    jobs.push({key:f.bot.keyFor('execute',t),mode:'execute',id,agentId:'pi',accessMode:'full',pluginId:'',
+      recheckIdleClaim:true,retries:2,retryAt:10,at:1,version:1,status:'blocked',manual:false,...patch});
+  }
+  f.records.set(f.api.taskStorageKey()+':requirement-bots-v1',JSON.stringify({execute:config,jobs}));
+  f.api.dispatchClaimedIssue=async t=>{f.calls.push(t.id);throw Error('lost reply');};
+  f.fire('focus');await f.drain();await f.tick();await f.tick();
+  assert.deepEqual(f.calls,['one']);
+});
+
 test('a native response cannot opt into retry after submission',async()=>{
   const {bot,ctx,task,calls,drain,tick}=fixture();
   Object.assign(task,{status:'done',requirementStage:'reviewing',reviewRequestId:'r',reviewArtifactId:'v',canReview:true});

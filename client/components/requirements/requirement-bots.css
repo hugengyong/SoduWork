@@ -69,5 +69,8 @@
 }
 .rq-bot-pop .fwd-runtime-device,.rq-bot-pop .fwd-runtime-heading{display:none}
 .rbot-note,.rq-bot-pop [role=status]{color:var(--ink-3);font-size:var(--ui-font-12,12px);overflow-wrap:anywhere}
-.rq-bot-pop [role=status]{border-top:1px solid var(--line);padding:9px 0 11px}
+.rbot-feedback:has([role=status]:not([hidden])){display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:9px 0 11px}
+.rbot-feedback [role=status]{flex:1;min-width:0}
+.rbot-recheck{padding:3px 6px;border-radius:6px;color:var(--accent);background:none;border:0;cursor:pointer;white-space:nowrap;font-size:var(--ui-font-12,12px)}
+.rbot-recheck:hover{background:var(--bg-2)}
 .rq-bot-pop .fwd-runtime-menu .fwd-select-options{scroll-padding-top:6px}

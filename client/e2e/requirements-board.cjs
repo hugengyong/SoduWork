@@ -254,6 +254,65 @@ app.whenReady().then(async()=>{
   assert.equal(await js("document.querySelector('.rq-bot-pop select').value"),'codex-harness');
   await key('Escape');
   report.checks.push('stage robots independently persist access and plugin choices, filter agents by permissions and support clearing a plugin');
+  await js(`(()=>{
+    const source=tasks.find(t=>t.id==='github-claim');
+    for(const id of ['first','conflict','changed','excluded','assigned','private']){
+      tasks.push({...source,id,title:'Batch <b>'+id+'</b>',canClaim:id!=='private',
+        assigneeUserId:id==='assigned'?'another-user':null,projectId:id==='conflict'?'project-b':'project-a'});
+    }
+    const claim=SoduWorkAPI.claimInboxTask;
+    SoduWorkAPI.claimInboxTask=async id=>{
+      if(id==='conflict'){fixtureCalls.push(['claim',id]);throw new Error('HTTP 409');}
+      return {ok:true,task:await claim(id)};
+    };
+    const search=document.querySelector('#hbSearch');
+    search.value='Batch';search.dispatchEvent(new Event('input',{bubbles:true}));
+    Store.taskState='stale';RequirementsBoard.render();
+  })()`);
+  const batch='.hb-head [data-rq-batch]', confirmClaim='dialog [data-rq-action-confirm]';
+  assert.equal(await js("document.querySelector('.hb-head [data-rq-batch]').disabled"),true);
+  await js("Store.taskState='ready'; RequirementsBoard.render()");
+  assert.equal(await js("document.querySelector('.hb-head [data-rq-batch] b').textContent"),'4');
+  await click(batch);
+  assert.equal(await js("document.querySelectorAll('.rq-claim-option input:checked,.rq-claim-option b').length"),0);
+  assert.equal(await js("document.querySelector('dialog [data-rq-action-confirm]').disabled"),true);
+  await click('.rq-claim-option input');
+  assert.equal(await js("document.querySelector('.rq-claim-all input').indeterminate"),true);
+  await click(confirmClaim);
+  assert.match(await js("document.querySelector('dialog').textContent"),/确认认领 1 条需求？.*待开始/);
+  await key('Escape');
+  assert.equal(await js("fixtureCalls.some(c=>c[0]==='claim')"),false);
+  assert.equal(await js("RequirementBots.configure('execute',{enabled:true,accessMode:'full'})"),true);
+  await click(batch);await click('.rq-claim-all input');await click(confirmClaim);
+  assert.match(await js("document.querySelector('dialog').textContent"),/确认认领 4 条需求？.*自动执行.*完全访问/);
+  await js("RequirementBots.configure('execute',{accessMode:'standard'})");
+  await click(confirmClaim);
+  assert.equal(await js("fixtureCalls.some(c=>c[0]==='claim')"),false,'permission changes invalidate the confirmation');
+  await click(batch);await click('.rq-claim-all input');
+  await js(`[...document.querySelectorAll('.rq-claim-option')].find(n=>n.textContent.includes('excluded')).click()`);
+  assert.match(await js("document.querySelector('.rq-claim-all').textContent"),/已选 3 \/ 4/);
+  fs.writeFileSync(path.join(output,'batch-claim.png'),(await win.webContents.capturePage()).toPNG());
+  await click(confirmClaim);
+  assert.match(await js("document.querySelector('dialog').textContent"),/确认认领 3 条需求？.*标准权限/);
+  await js(`tasks.find(t=>t.id==='changed').requirementVersion++;
+    tasks.push({...tasks.find(t=>t.id==='github-claim'),id:'late',title:'Batch late'});fixtureCalls.length=0`);
+  await click(confirmClaim);
+  assert.deepEqual(await js("fixtureCalls.filter(c=>c[0]==='claim').map(c=>c[1]).sort()"),['conflict','first']);
+  assert.equal(await js("fixtureCalls.some(c=>c[0]==='refresh')"),true);
+  assert.equal(await js("fixtureCalls.some(c=>c[0]==='notice'&&c[1]==='已认领 1 条，2 条未认领')"),true);
+  await js("RequirementBots.configure('execute',{enabled:false})");
+  win.setContentSize(520,620);await wait(120);
+  assert.equal(await js("document.querySelector('.hb-head [data-rq-batch]').getClientRects().length"),0);
+  await click('.rq-menu-toggle');await click('#rqMenu [data-rq-batch]');
+  await click('.rq-claim-all input');await click(confirmClaim);
+  await js(`fixtureCalls.length=0;
+    SoduWorkAPI.getTask=async id=>{fixtureCalls.push(['read',id]);fixtureIdentity='fixture:bob:tasks';return tasks.find(t=>t.id===id)};
+    void 0`);
+  await click(confirmClaim);
+  assert.deepEqual(await js("fixtureCalls.filter(c=>['read','claim'].includes(c[0])).map(c=>c[0])"),['read'],
+    'stop before writing when the account changes in flight');
+  win.setContentSize(1400,1000);
+  report.checks.push('filtered batch claim requires explicit selection and confirmation, guards permission changes and refreshes on partial conflict');
   await reload();await wait(180);
   await drag('ready-2','intake');
   assert.equal(await js('tasks.find(t=>t.id==="ready-2").triageStage'),'intake');
