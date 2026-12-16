@@ -70,9 +70,9 @@ html[data-desk-panel='workspace'] .work-composer .wc-input:focus-visible{outline
 .wc-tools,.wc-actions{display:flex;align-items:center;gap:3px;min-width:0}
 .wc-tools{flex:0 1 auto}.wc-actions{flex:0 0 auto;justify-content:flex-end;margin-left:auto}
 .wc-hint{font-size:max(var(--font-min-readable, 14.5px), 11.5px);color:var(--ink-5);white-space:nowrap}
-.wc-send{appearance:none;border:0;background:#f1f2f4;color:#3b3d42;width:32px;height:32px;border-radius:10px;
+.wc-send{appearance:none;border:0;background:var(--bg-2);color:var(--ink-2);width:32px;height:32px;border-radius:10px;
   display:grid;place-items:center;flex:none;cursor:pointer;transition:transform .13s ease,background-color .13s ease,opacity .13s ease}
-.wc-send:hover{background:#e7e9ec;color:#2f3237;transform:translateY(-1px)}.wc-send:active{transform:translateY(0)}
+.wc-send:hover{background:var(--bg-3);color:var(--ink);filter:none;transform:translateY(-1px)}.wc-send:active{transform:translateY(0)}
 .wc-send svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .wc-voice{appearance:none;border:0;background:transparent;color:var(--ink-4);width:30px;height:30px;padding:0;border-radius:9px;
   display:grid;place-items:center;transition:background-color .13s ease,color .13s ease}
@@ -313,30 +313,40 @@ html[data-desk-panel='workspace'] .work-composer .wc-input:focus-visible{outline
 }
 .compose-panel .cp-runtimewrap.has-missing-runtime{width:auto;max-width:100%;flex:0 1 auto}
 /* One compact action for new messages, follow-ups and stop; the toolbar never shifts. */
+.work-composer:has(> .wc-input:placeholder-shown):not(:has(> .catt-tray.show)){
+  --send-ink:var(--ink-4);
+  --send-ring:var(--ink-5);
+}
 .work-composer .wc-send{width:30px;height:30px;padding:0;border-radius:50%;opacity:1;
-  background-color:#f1f2f4;background-image:none;color:#3b3d42;
-  box-shadow:inset 0 0 0 1px #e0e2e5;
-  transform:none;transition:background-color .16s ease,box-shadow .16s ease,transform .12s ease}
+  background:transparent;color:var(--send-ink,var(--accent));
+  transform:none;transition:background-color .16s ease,color .16s ease,transform .12s ease}
+/* Keep the center transparent even for a gradient ring. ::after owns the extended hit area. */
+.work-composer .wc-send:not(.stop):not(:disabled):not([aria-busy="true"])::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
+  background:var(--send-ring,var(--action-outline,currentColor));
+  mask:linear-gradient(currentColor 0 0) content-box,linear-gradient(currentColor 0 0);
+  mask-composite:exclude;
+}
 .work-composer .wc-send svg{display:block;width:17px;height:17px;stroke-width:1.85;
   pointer-events:none;transform:translateY(-.35px);transition:transform .16s ease}
-.work-composer .wc-send:not(:disabled):hover{opacity:1;background-color:#e7e9ec;background-image:none;color:#2f3237;transform:none;
-  box-shadow:inset 0 0 0 1px #d7dade}
+.work-composer .wc-send:not(:disabled):hover{
+  background:var(--action-subtle,color-mix(in srgb,var(--accent) 6%,transparent));
+  color:var(--send-ink,var(--accent-hover));filter:none;transform:none}
 .work-composer .wc-send:not(.stop):not(:disabled):hover svg{transform:translateY(-1px)}
-.work-composer .wc-send:not(:disabled):active{transform:scale(.94);
-  box-shadow:inset 0 1px 2px rgba(0,0,0,.1)}
+.work-composer .wc-send:not(:disabled):active{transform:scale(.94)}
 .work-composer .wc-send:focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 58%,transparent);outline-offset:3px}
-.work-composer .wc-send.stop{background:#f1f2f4;color:#3b3d42;
-  box-shadow:inset 0 0 0 1px #e0e2e5}
+.work-composer .wc-send.stop{background:var(--bg-2);color:var(--ink-2);
+  box-shadow:inset 0 0 0 1px var(--line)}
 .work-composer .wc-send.stop svg{fill:currentColor;stroke:none;transform:none}
-.work-composer .wc-send.stop:not(:disabled):hover{background:#e7e9ec;color:#2f3237;
-  box-shadow:inset 0 0 0 1px #d7dade}
+.work-composer .wc-send.stop:not(:disabled):hover{background:var(--bg-3);color:var(--ink);filter:none;
+  box-shadow:inset 0 0 0 1px var(--line-3)}
 .work-composer .wc-send.stop-pending,.work-composer .cp-go[aria-busy="true"]{cursor:wait;opacity:.72}
 .work-composer .cp-go[aria-busy="true"] svg{display:none}
 .work-composer .cp-go[aria-busy="true"]::after{content:"";position:static;inset:auto}
 .work-composer .wc-send.stop-pending .nsend-spinner,.work-composer .cp-go[aria-busy="true"]::after{width:14px;height:14px;border:2px solid currentColor;
   border-top-color:transparent;border-radius:50%;animation:wc-send-spin .72s linear infinite}
-.work-composer .wc-send:disabled{background:#f1f2f4;color:#8e9298;opacity:1;
-  box-shadow:inset 0 0 0 1px #e0e2e5;cursor:default;transform:none}
+.work-composer .wc-send:disabled{background:var(--bg-2);color:var(--ink-4);opacity:1;
+  box-shadow:inset 0 0 0 1px var(--line);cursor:default;transform:none}
 @keyframes wc-send-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){
   .work-composer .wc-send,.work-composer .wc-send svg{transition:none}
@@ -411,7 +421,7 @@ html[data-desk-panel='workspace'] .work-composer .wc-input:focus-visible{outline
 /* Shared grid for new and existing conversations. The popover itself can be
    narrower than the window, so the list responds to its container. */
 .cp-runtime-pop,.nchat-access-pop.cp-runtime-pop{
-  --runtime-blue:var(--box-ui-blue,#306ac7);--runtime-rule:color-mix(in srgb,var(--line) 80%,transparent);
+  --runtime-rule:color-mix(in srgb,var(--line) 80%,transparent);
   --runtime-foot:color-mix(in srgb,var(--bg-2) 32%,var(--bg-0));
   container:runtime-picker / inline-size;width:min(432px,calc(100vw - 32px));max-height:min(458px,68vh);
   padding:0;overflow:visible;overscroll-behavior:contain;border:1px solid var(--line);border-radius:13px;
@@ -430,8 +440,8 @@ html[data-desk-panel='workspace'] .work-composer .wc-input:focus-visible{outline
 .cp-runtime-heading>em{flex:none;font-variant-numeric:tabular-nums}
 .cp-runtime-search{min-width:0;flex:1;display:flex;gap:10px;align-items:center;cursor:text;color:var(--ink-4)}
 .cp-runtime-search>svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
-.cp-runtime-search:focus-within{color:var(--runtime-blue)}
-.cp-runtime-heading:focus-within{border-bottom-color:color-mix(in srgb,var(--runtime-blue) 32%,var(--line))}
+.cp-runtime-search:focus-within{color:var(--accent)}
+.cp-runtime-heading:focus-within{border-bottom-color:color-mix(in srgb,var(--accent) 32%,var(--line))}
 html[data-desk-panel="workspace"] .cp-runtime-pop .cp-runtime-search input:focus-visible{outline:none}
 .cp-runtime-pop .cp-runtime-search input{min-width:0;flex:1;height:32px;padding:0;outline:0;border:0;box-shadow:none;
   background:transparent;color:var(--ink-1);font:400 var(--ui-font-13,13px)/1.4 var(--font-ui)}
@@ -450,9 +460,9 @@ html[data-desk-panel="workspace"] .cp-runtime-pop .cp-runtime-search input:focus
   gap:0;min-width:0;min-height:39px;box-sizing:border-box;padding:5px 9px 5px 10px;border:0;border-radius:7px;
   background:transparent;color:var(--ink-2);transition:background-color .1s ease}
 .cp-runtime-pop .cp-runtime-row:hover{background:var(--bg-2);color:var(--ink-1)}
-.cp-runtime-pop .cp-runtime-row.on{background:color-mix(in srgb,var(--runtime-blue) 9%,var(--bg-0));color:var(--runtime-blue)}
+.cp-runtime-pop .cp-runtime-row.on{background:var(--action-subtle,var(--accent-soft));color:var(--accent)}
 .cp-runtime-pop .cp-runtime-row:focus-visible,.cp-runtime-footer .wc-runtime-more:focus-visible{
-  outline:2px solid color-mix(in srgb,var(--runtime-blue) 65%,transparent);outline-offset:-2px}
+  outline:2px solid color-mix(in srgb,var(--accent) 65%,transparent);outline-offset:-2px}
 .cp-runtime-pop .cp-runtime-row>.runtime-brand{width:20px;height:20px;min-width:20px;display:grid;place-items:center;
   border:0;border-radius:4px;overflow:visible;background:transparent;box-shadow:none}
 .cp-runtime-pop .cp-runtime-row>.runtime-brand>img{width:19px;height:19px;object-fit:contain;scale:1}
@@ -462,7 +472,7 @@ html[data-desk-panel="workspace"] .cp-runtime-pop .cp-runtime-search input:focus
 .cp-runtime-pop .on .cp-runtime-head>b{font-weight:550}
 .cp-runtime-pop .cp-runtime-head small,.cp-runtime-pop .cp-runtime-copy>i{display:none}
 .cp-runtime-pop .cp-runtime-meta{display:flex;flex-direction:row;align-items:center;gap:3px;margin-left:3px}
-.cp-runtime-pop .wc-check{width:16px;height:16px;display:grid;place-items:center;color:var(--runtime-blue);font:600 14px/1 var(--font-ui)}
+.cp-runtime-pop .wc-check{width:16px;height:16px;display:grid;place-items:center;color:var(--accent);font:600 14px/1 var(--font-ui)}
 .cp-runtime-pop .wc-check svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;
   stroke-linecap:round;stroke-linejoin:round}
 .cp-runtime-state{display:flex;align-items:center;gap:4px;color:var(--ink-4);font:400 var(--ui-font-12,12px)/1.5 var(--font-ui);white-space:nowrap}
@@ -474,8 +484,8 @@ html[data-desk-panel="workspace"] .cp-runtime-pop .cp-runtime-search input:focus
 .cp-runtime-pop [data-state='ready']::before{background:var(--s-done)}
 .cp-runtime-pop [data-state='warning']::before{background:var(--s-doing)}
 .cp-runtime-pop [data-state='error']::before{background:var(--s-urgent)}
-.cp-runtime-pop [data-state='checking']::before{width:10px;height:10px;border:1.5px solid color-mix(in srgb,var(--runtime-blue) 24%,transparent);
-  border-top-color:var(--runtime-blue);background:transparent;animation:cp-runtime-spin .72s linear infinite}
+.cp-runtime-pop [data-state='checking']::before{width:10px;height:10px;border:1.5px solid color-mix(in srgb,var(--accent) 24%,transparent);
+  border-top-color:var(--accent);background:transparent;animation:cp-runtime-spin .72s linear infinite}
 .cp-runtime-pop .cp-runtime-row.checking,.cp-runtime-pop .cp-runtime-row:disabled{cursor:wait}
 .cp-runtime-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;min-height:41px;
   padding:5px 10px 5px 14px;border-top:1px solid var(--runtime-rule);box-sizing:border-box;
@@ -485,7 +495,7 @@ html[data-desk-panel="workspace"] .cp-runtime-pop .cp-runtime-search input:focus
 .cp-runtime-footer .wc-runtime-missing{display:none}
 .cp-runtime-footer .wc-runtime-more{padding:2px 5px;color:var(--ink-3);font-size:var(--ui-font-12-5,12.5px)}
 .cp-runtime-footer .wc-runtime-more::after{content:"↗";margin-left:5px;font-size:13px}
-.cp-runtime-footer .wc-runtime-more:hover{color:var(--runtime-blue)}
+.cp-runtime-footer .wc-runtime-more:hover{color:var(--accent)}
 @keyframes cp-runtime-spin{to{transform:rotate(360deg)}}
 
 /* Show the execution location as an icon that opens a selection menu. */

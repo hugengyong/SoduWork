@@ -61,7 +61,7 @@ html[data-preferences-window] .window-menu { display: none; }
 }
 #wsSettingsDialog .ws-nav-item { min-height: 36px; height: auto; padding: 7px var(--settings-nav-inset); gap: 10px; line-height: 1.4; }
 #wsSettingsDialog .ws-nav-item .ws-settings-icon { width: 18px; height: 18px; flex-basis: 18px; }
-#wsSettingsDialog .ws-nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+#wsSettingsDialog .ws-nav-item.active { background:var(--action-subtle,var(--accent-soft)); color: var(--accent); font-weight: 600; }
 #wsSettingsDialog .ws-nav-item.active::before { display: none; }
 #wsSettingsDialog :is(#wsSettingsClose,.ws-nav-item):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #wsSettingsContent {
@@ -83,7 +83,7 @@ html[data-desk-panel="workspace"] #wsSettingsContent > .workspace-hosted[id] {
   border: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
-  background: var(--bg-1) !important;
+  background: var(--ws-main-bg,var(--bg-1)) !important;
 }
 #wsSettingsContent > .workspace-hosted { --shortcut-gutter: var(--settings-inset); }
 html[data-desk-panel="workspace"] #wsSettingsContent > #settingsPanel { --settings-gutter: var(--settings-inset) !important; }
@@ -114,7 +114,7 @@ html[data-desk-panel="workspace"] #wsSettingsContent > [id] > :is(.ws-page-head,
 html[data-desk-panel="workspace"] #wsSettingsContent > [id] > :is(.personal-account-body,.usage-body,.sch-body,.sm-body,.archive-history-body) {
   box-sizing: border-box;
   padding: 0 var(--settings-inset) 24px !important;
-  background: var(--bg-1);
+  background: transparent;
 }
 #wsSettingsContent #settingsPanel > .set-group {
   padding: 18px 20px;

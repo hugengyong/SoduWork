@@ -57,7 +57,7 @@
     const prevSkinId = Store._cfg._lastSkinId;
     const prevShortcuts = JSON.stringify(Store._cfg.shortcutBindings);
     const prevShortcutVersion = Store._cfg.shortcutBindingsVersion;
-    Object.assign(Store._cfg, incoming);
+    (global.SoduWorkStoreLifecycle?.mergeCfg || Object.assign)(Store._cfg, incoming);
     const c = Store._cfg;
     if (prevShortcuts !== JSON.stringify(c.shortcutBindings) || prevShortcutVersion !== c.shortcutBindingsVersion) {
       global.ShortcutSettings?.reloadBindings?.();

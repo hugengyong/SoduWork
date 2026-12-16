@@ -135,7 +135,7 @@ module.exports = async function checkSettingsGroups({ win, js, click, type, unti
     const range = document.createRange(); range.selectNodeContents(document.querySelector('.skin-section-title').firstChild);
     return range.getBoundingClientRect().left;
   })()`);
-  near(skinTitleLeft - (await rect('.skin-grid')).left, 8, 'appearance section title');
+  near(skinTitleLeft - (await rect('.skin-grid')).left, 14, 'appearance section title');
   await shot('appearance-groups');
   await go('shortcuts');
   for (const width of [560, 960]) {

@@ -282,6 +282,34 @@ sequenceDiagram
 
 登录或登记时签发有效期为 30 分钟的设备证书。直连使用已签发证书，过期后需重新登录。本机退出登录或切换账号会立即使直连请求失效。离线对端可能继续接受此前签发的证书，最长到证书到期。签名角色标识登记的应用设备。已配对的同账号移动端可以查看并继续所选电脑上的会话。桌面对消息 ID 持久化去重。普通追问直接发到本地执行段。领取、读取、刷新或提交需求时，Hub 按当前账号和需求版本校验。本仓库提供未来手机端对接所需的桌面服务和协议。可用隔离的后端 Python 运行 `node --test tests/device-peer-transport.test.cjs` 验证真实回环 TLS。常规 `npm test` 会验证长历史分页读取、Runner 交接及含真实持久化历史的设备迁移。Electron 用例 `e2e/device-direct-ui.cjs` 接受绝对证据目录，使用合成回调验证界面。
 
+## 桌面主题
+
+两个桌面入口都已加载[主题变量](theme/variables.css)和[公共按钮](theme/buttons.css)。新增模块和调整样式时直接复用，已有的 `.btn-mini.primary` 可以保留。模块内自行控制布局，避免覆盖全局变量或按皮肤 ID 分支写样式。
+
+```html
+<button type="button" class="sw-btn">取消</button>
+<button type="button" class="sw-btn sw-btn-subtle">导入</button>
+<button type="submit" class="sw-btn sw-btn-primary">保存</button>
+```
+
+```css
+.report-page { background:var(--ws-main-bg,var(--bg-1)); color:var(--ink) }
+.report-card { background:var(--bg-0); border:1px solid var(--line) }
+.report-note { color:var(--ink-3) }
+.report-tab[aria-selected="true"] {
+  background:var(--action-subtle,var(--accent-soft));
+  color:var(--accent);
+}
+```
+
+自定义主按钮要配对使用 `background:var(--action-primary,var(--accent))` 和 `color:var(--action-on-primary,#fff)`。五彩盒子有渐变，所以用 `background`。禁用按钮用原生 `disabled`，保留键盘焦点。
+
+默认 SoduWork 主题的标题栏保持纯色静态。所有主题下，自己发出的消息和工作卡片中的原始提问统一使用浅灰色圆角背景。独立窗口需要通过现有通信机制接收初始配色和后续变化，切换时清除旧值，参考[窗口标题栏](app-window-chrome.html)。
+
+在 `client/` 运行 `npm run check:theme`，检查相对 HEAD 的本地改动，包含新增文件。追加 `-- --staged` 只查暂存区，追加 `-- --base origin/main` 与指定分支比较。PR 的 CI 比较合并结果和第一父提交。检查覆盖桌面 CSS 和 HTML 中常见的新增固定颜色及全局变量覆盖，跳过调色板源文件 `theme/variables.css` 和 `theme/box-theme.css`。状态、图表和品牌确需固定颜色时，在对应声明或单个专用规则前紧贴原因注释，例如 `/* theme-allow: 逾期状态 */`。
+
+手动复核 JavaScript 动态样式、插画和嵌入页面。依次切换七套主题再切回默认，检查悬停、按下、键盘焦点、禁用状态、弹窗和已打开的独立窗口。确认渐变上的文字清晰，状态色含义保持一致。
+
 ## 开发与验证
 
 重新打开客户端时会恢复主工作台，即使桌宠和快捷栏都已隐藏。桌面覆盖窗没有可见内容时，

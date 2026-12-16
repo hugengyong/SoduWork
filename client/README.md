@@ -229,6 +229,34 @@ If the workspace exceeds the inventory limits or its contents cannot be safely l
 
 Signing in or enrolling issues a 30-minute device certificate. Local sign-out or an account switch invalidates direct requests immediately. Offline peers can continue to accept an issued certificate until expiry. Direct operations use the current certificate and require signing in again after expiry. The signed role identifies a registered application device. A paired mobile client can read and continue conversations on the selected desktop. The desktop deduplicates message IDs and routes ordinary follow-ups to the local runtime. Claiming, reading, refreshing or submitting a requirement checks the current account and requirement version with the Hub. This repository supplies the desktop service and protocol for a future mobile client. Run `node --test tests/device-peer-transport.test.cjs` with the isolated backend Python for real loopback TLS checks. The regular `npm test` suite covers large history reads, Runner handoff and transfers with persisted history. The Electron fixture `e2e/device-direct-ui.cjs` accepts an absolute evidence directory and exercises the UI with synthetic callbacks.
 
+## Desktop themes
+
+Both desktop entries load [theme tokens](theme/variables.css) and [shared buttons](theme/buttons.css). Use these for new modules and style updates. Existing `.btn-mini.primary` controls can stay. Keep layout local and avoid overriding global tokens or branching on skin IDs.
+
+```html
+<button type="button" class="sw-btn">Cancel</button>
+<button type="button" class="sw-btn sw-btn-subtle">Import</button>
+<button type="submit" class="sw-btn sw-btn-primary">Save</button>
+```
+
+```css
+.report-page { background:var(--ws-main-bg,var(--bg-1)); color:var(--ink) }
+.report-card { background:var(--bg-0); border:1px solid var(--line) }
+.report-note { color:var(--ink-3) }
+.report-tab[aria-selected="true"] {
+  background:var(--action-subtle,var(--accent-soft));
+  color:var(--accent);
+}
+```
+
+For custom primary controls pair `background:var(--action-primary,var(--accent))` with `color:var(--action-on-primary,#fff)`. Use `background` because Multicolor Box supplies gradients. Use native `disabled` and keep keyboard focus visible.
+
+Keep the default SoduWork title bar plain and static. Sent messages and the original prompts in work cards share a light gray rounded background across skins. Independent windows need an initial palette and subsequent changes through their existing bridge. Clear stale values on switch as in [window chrome](app-window-chrome.html).
+
+Run `npm run check:theme` in `client/` to compare local changes, including new files, with HEAD. Append `-- --staged` for the index or `-- --base origin/main` for a branch comparison. Pull request CI compares the merge result with its first parent. The check flags common new fixed UI colors and global token overrides in renderer CSS and HTML. The palette sources `theme/variables.css` and `theme/box-theme.css` are exempt. For deliberate status, chart or brand colors, put a reason such as `/* theme-allow: overdue status */` immediately before the declaration or a single dedicated rule.
+
+Review generated JavaScript styles, artwork and embedded pages manually. Switch through all seven themes and back to default. Check hover, press, keyboard focus, disabled controls, dialogs and open secondary windows. Confirm readable labels on gradients and unchanged status meanings.
+
 ## Run and verify
 
 Reopening the desktop targets the workspace even when the pet and shortcut dock are hidden.

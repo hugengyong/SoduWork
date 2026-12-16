@@ -106,7 +106,7 @@
   background: color-mix(in srgb, var(--cap-muted) 36%, var(--cap-paper));
 }
 .cap-hub .cap-skill-actions .cap-dir-switch i { top: 2.5px; left: 2.5px; }
-.cap-hub .cap-skill-actions .cap-dir-switch.on { background: var(--cap-primary); }
+.cap-hub .cap-skill-actions .cap-dir-switch.on { background: var(--control-track, var(--cap-primary)); }
 .cap-hub .cap-skill-actions .cap-dir-switch.on i {
   transform: translateX(15px);
   background: var(--cap-on-primary);

@@ -39,7 +39,7 @@ async function checkSkins({js,click,key,filter}) {
  const capture=async name=>fs.writeFileSync(path.join(output,'skin-'+name+'.png'),(await win.webContents.capturePage()).toPNG());
  const skins=report.skins={};
  await filter('priority','normal');
- for(const id of ['soduwork-logo','box-ruby','flat-azure','soduwork-enlarged','bear-vivid']) {
+ for(const id of ['soduwork-logo','bear-ruby','jade-orb','bear-vivid']) {
   // Match applyTheme's root attributes without connecting the mock store to a user profile.
   await js(`(()=>{const s=SkinRegistry.getSkin(${JSON.stringify(id)});
    Object.assign(document.documentElement.dataset,{theme:s.palette,skin:s.material,character:s.character,tube:s.tube})})()`);
@@ -78,7 +78,7 @@ async function checkSkins({js,click,key,filter}) {
  await js('document.documentElement.dataset.theme="vivid";for(const key of ["skin","character","tube"])delete document.documentElement.dataset[key]');
  await click('[data-rq-remove-filter="priority"]');
  for(const [id,p] of Object.entries(skins)) {
-  if(['soduwork-logo','soduwork-enlarged','box-ruby'].includes(id))assert.deepEqual(p.primary,p.accent,id+' primary uses the module accent');
+  if(['soduwork-logo','bear-ruby'].includes(id))assert.deepEqual(p.primary,p.accent,id+' primary uses the module accent');
   p.primaryTextContrast=contrast(p.primary,p.text);
   assert.ok(p.primaryTextContrast>=4.5,id+' primary action text contrast: '+p.primaryTextContrast);
   assert.deepEqual(p.split,p.primary,id+' split action matches primary');
@@ -95,7 +95,7 @@ async function checkSkins({js,click,key,filter}) {
   assert.deepEqual(p.doing,p.doingToken,id+' work in progress keeps its status color');
   assert.deepEqual(p.done,p.doneToken,id+' done keeps its status color');
  }
- for(const part of ['primary','scope','menu','expanded'])assert.notDeepEqual(skins['box-ruby'][part],skins['flat-azure'][part],part+' updates when switching skins');
+ for(const part of ['primary','scope','menu','expanded'])assert.notDeepEqual(skins['bear-ruby'][part],skins['jade-orb'][part],part+' updates when switching skins');
  report.checks.push('live built-in skin changes update split actions, filters, views, menu and drawer while retaining lane status colors');
 }
 let win;const report={ok:false,scope:'isolated renderer with fixture APIs',layouts:[],checks:[]};

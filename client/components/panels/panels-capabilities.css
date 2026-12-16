@@ -71,8 +71,7 @@ button.cap-card{cursor:default}
   background:var(--line-3);transition:background .14s}
 .cap-switch::after{content:'';position:absolute;width:14px;height:14px;left:2px;top:2px;
   border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.16);transition:transform .14s}
-.cap-card.on .cap-switch{background:var(--accent)}
-.cap-mcp-card.on .cap-switch{background:var(--cap-green)}
+.cap-card.on .cap-switch{background:var(--control-track,var(--accent))}
 .cap-card.on .cap-switch::after{transform:translateX(14px)}
 .cap-card.blocked .cap-switch{background:var(--line)}
 .cap-template-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:36px;row-gap:0}
@@ -170,7 +169,7 @@ button.cap-card{cursor:default}
   background:var(--line-3);padding:0}
 .cap-dir-switch i{position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;
   background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.15);transition:transform .14s ease}
-.cap-dir-switch.on{background:var(--accent)}.cap-dir-switch.on i{transform:translateX(14px)}
+.cap-dir-switch.on{background:var(--control-track,var(--accent))}.cap-dir-switch.on i{transform:translateX(14px)}
 .cap-directory-row :focus-visible,.cap-market-row :focus-visible,.cap-add-menu :focus-visible{
   outline:2px solid color-mix(in srgb,var(--accent) 36%,transparent);outline-offset:2px}
 

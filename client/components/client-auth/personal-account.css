@@ -21,7 +21,7 @@
   transition: none;
   border: 1px solid var(--line);
   border-radius: 18px;
-  background: var(--bg-0);
+  background: var(--ws-main-bg,var(--bg-0));
   color: var(--ink);
   box-shadow: none;
   overflow: hidden;
@@ -279,7 +279,13 @@
   font: 400 var(--ui-font-14, 14px)/1.5 var(--font-ui);
 }
 #personalAccountPanel .hub-input::placeholder { color: var(--ink-3); }
-#personalAccountPanel .hub-save { flex: none; padding-inline: 13px; }
+#personalAccountPanel .hub-save {
+  flex: none;
+  padding-inline: 13px;
+  background: var(--action-primary,var(--accent));
+  color: var(--action-on-primary,#fff);
+}
+#personalAccountPanel .hub-save:hover:not(:disabled) { background: var(--action-primary,var(--accent-hover)); }
 #personalAccountPanel .ac-device-list { color: var(--ink-3); font-size: var(--ui-font-13, 13px); }
 #personalAccountPanel .ac-device-list:not(:has(.ac-setting-row)) { padding-block: 12px; }
 #personalAccountPanel .ac-device-list .ac-setting-row b {

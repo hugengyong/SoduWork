@@ -108,14 +108,38 @@ if (typeof electron === 'string') {
       await delay(220);
       fs.writeFileSync(path.join(out, name + '.png'), (await win.webContents.capturePage()).toPNG());
     };
-    const skin = id => js('applySkin(' + JSON.stringify(id) + ');void 0');
+    const skin = async id => {
+      await js('applySkin(' + JSON.stringify(id) + ');void 0');
+      await js(`Promise.all([...document.querySelectorAll('#capPanel,#capModalLayer')]
+        .flatMap(root => root.getAnimations({ subtree:true }))
+        .filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {}))).then(() => true)`);
+    };
+    // A gradient has a transparent backgroundColor. Compare the rendered image
+    // and foreground as well, using the workspace tokens outside the catalog.
+    const checkAction = async (selector, id) => {
+      const result = await js(`(() => {
+        const button = document.querySelector(${JSON.stringify(selector)});
+        const reference = document.createElement('span');
+        reference.style.cssText = 'background:var(--action-primary,var(--accent)); color:var(--action-on-primary,white)';
+        document.body.append(reference);
+        const paint = e => {
+          const s = getComputedStyle(e);
+          return [s.backgroundColor,s.backgroundImage,s.color];
+        };
+        const result = { actual:paint(button), expected:paint(reference), visible:!!button.getClientRects().length };
+        reference.remove();
+        return result;
+      })()`);
+      assert.ok(result.visible, selector + '/' + id);
+      assert.deepEqual(result.actual, result.expected, selector + '/' + id);
+      if (id === 'box-biz') assert.match(result.actual[1], /linear-gradient/);
+    };
     await win.loadFile(desk, { query: { panel: 'workspace', view: 'create' } });
     await until('window.fixtureReady');
-    // Suppress only the transient "Skin changed" toast in the offscreen fixture.
-    await js('window.petSay = () => {}; void 0');
     await js("SoduWorkI18n.setLocale('zh-CN'); WorkspaceHost.open('skills', {}); void 0");
     await until('document.querySelector(".cap-library-pick")');
-    const skins = await js('SkinRegistry.getSkins().map(s => s.id)');
+    const skins = await js('SkinRegistry.getSelectableSkins().map(s => s.id)');
+    assert.equal(skins.length, 7);
     const targets = {
       plugins: '.cap-pin-art stop', connections: '.connector-tag', skills: '.cap-skill-card', market: '.cap-market-art stop',
     };
@@ -127,8 +151,6 @@ if (typeof electron === 'string') {
       const colors = new Set(), fills = new Set();
       for (const id of skins) {
         await skin(id);
-        await js(`Promise.all(document.querySelector('#capPanel').getAnimations({ subtree: true })
-          .filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {}))).then(() => true)`);
         const result = await js(`(() => {
           const el = selector => document.querySelector(selector);
           const css = selector => getComputedStyle(el(selector));
@@ -136,12 +158,14 @@ if (typeof electron === 'string') {
           probe.style.color = 'var(--accent)';
           el('#capPanel').append(probe);
           const accent = getComputedStyle(probe).color;
-          probe.remove();
           const nav = el('.cap-tab.on');
-          const action = el('#capAddButton') || el('.cap-market-hero .primary');
+          probe.style.background = 'var(--ws-main-bg,var(--bg-1))';
+          const surface = e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).backgroundImage];
+          const expected = surface(probe);
+          probe.remove();
           return {
             same: nav === firstTab, accent, current: getComputedStyle(nav).color,
-            primary: getComputedStyle(action).backgroundColor,
+            surface:surface(el('.cap-hub')), expected, content:surface(el('#capContent')),
             fill: css(${JSON.stringify(target)}).stopColor,
             header: el('#capPanel > .ws-page-head').offsetHeight,
             overflow: el('#capContent').scrollWidth - el('#capContent').clientWidth,
@@ -150,14 +174,20 @@ if (typeof electron === 'string') {
         const label = tab + '/' + id + ' ' + JSON.stringify(result);
         assert.ok(result.same && result.header === 60 && result.overflow < 2, label);
         assert.equal(result.current, result.accent, label);
-        assert.equal(result.primary, result.accent, label);
+        assert.deepEqual(result.surface, result.expected, label);
+        assert.deepEqual(result.content, ['rgba(0, 0, 0, 0)', 'none'], label);
+        await checkAction(tab === 'market' ? '.cap-market-hero .primary' : '#capAddButton', id);
         if (tab === 'skills') {
-          assert.equal(await js('getComputedStyle(document.querySelector(".cap-skill-card .cap-dir-switch.on")).backgroundColor'),
-            result.accent, label);
+          const track = await js(`(() => {
+            const s = getComputedStyle(document.querySelector('.cap-skill-card .cap-dir-switch.on'));
+            return [s.backgroundColor, s.backgroundImage];
+          })()`);
+          if (id === 'box-biz') assert.match(track[1], /linear-gradient/, label);
+          else assert.deepEqual(track, [result.accent, 'none'], label);
         }
         colors.add(result.accent);
         fills.add(result.fill);
-        if (id === 'flat-azure' || id === 'box-ruby') await capture(tab + '-' + id);
+        if (tab === 'plugins' || id === 'box-biz') await capture(tab + '-' + id);
       }
       assert.ok(colors.size >= 3, tab + ' should use distinct appearance colors');
       if (target.endsWith('stop')) assert.ok(fills.size >= 3, tab + ' illustration should change with the palette');
@@ -169,12 +199,24 @@ if (typeof electron === 'string') {
         await click('[data-connection-group=all]');
         await click('.connector-row-menu summary');
         await click('[data-edit-connection-tags]');
-        assert.ok(await js(`getComputedStyle(document.querySelector('[data-tags-save]')).backgroundColor ===
-          getComputedStyle(document.querySelector('.cap-tab.on')).color`));
+        for (const id of skins) {
+          await skin(id);
+          await checkAction('[data-tags-save]', id);
+        }
+        await skin('box-biz');
         await capture('tags');
+        // Invalid tags disable Save without persisting anything in the fixture.
+        await js(`(() => {
+          const input = document.querySelector('[data-connection-tags]');
+          input.value = 'x'.repeat(25);
+          input.dispatchEvent(new Event('input', { bubbles:true }));
+        })()`);
+        await until(`document.querySelector('[data-tags-save]:disabled') &&
+          getComputedStyle(document.querySelector('[data-tags-save]')).backgroundImage === 'none'`);
         await click('#capModalClose');
         await click('.im-remote-open');
         await until('document.querySelector(".im-unavailable")?.getClientRects().length');
+        await checkAction('.im-unavailable .primary', 'box-biz');
         assert.doesNotMatch(await js('document.querySelector("#capModalBody").innerText'), /IM_ENABLED|deployment.json/);
         await capture('mobile');
         await click('#capModalClose');
@@ -187,9 +229,13 @@ if (typeof electron === 'string') {
         await click('[data-skill-enabled-only]');
         assert.equal(await js('document.querySelectorAll(".cap-skill-card").length'), 1);
       } else if (tab === 'market') {
+        await skin('box-biz');
         await click('[data-market-available]');
         assert.equal(await js('document.querySelector("[data-cap-market-open=example-2]")'), null);
+        assert.match(await js(`getComputedStyle(document.querySelector('[data-market-available] i')).backgroundImage`), /linear-gradient/);
+        assert.match(await js(`getComputedStyle(document.querySelector('.cap-hub-filters [aria-pressed=true]')).backgroundImage`), /linear-gradient/);
         await click('[data-market-available]');
+        await skin('soduwork-logo');
         await click('#capMyPlugins');
         await until('document.activeElement.dataset.capTab === "plugins"');
       }
