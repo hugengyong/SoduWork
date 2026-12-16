@@ -58,6 +58,17 @@
     if (JSON.stringify(previous) !== JSON.stringify(next)) notify(key, reason);
     return previous;
   }
+  function applyTags(key, value) {
+    const id = slot(key, value.connectionId);
+    const current = states.get(id);
+    if (!current || current.draftToken !== value.draftToken) return;
+    // Detach any list started before the write without replacing sibling accounts.
+    revisions.set(key, (revisions.get(key) || 0) + 1);
+    pending.delete(key);
+    checked.delete(key);
+    states.set(id, {...current, tags: global.SoduWorkConnectorTags.safe(value.tags)});
+    notify(key, 'tags');
+  }
   function load(options = {}) {
     const generation = epoch, bridge = api(), force = options?.force === true;
     if (!bridge?.status && !bridge?.list) return Promise.resolve(entries());
@@ -145,5 +156,5 @@
     });});
     void load();
   }
-  global.SoduWorkPlatformDirectory={entries,load,subscribe,open,render,reset,connectedCount,ownsRegistration};
+  global.SoduWorkPlatformDirectory={entries,load,subscribe,open,render,reset,connectedCount,ownsRegistration,applyTags};
 })(window);

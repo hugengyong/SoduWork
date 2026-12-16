@@ -1112,7 +1112,7 @@
       onResume: () => ctx._goalAction('continue'),
       onClear: ctx._removeGoal,
     });
-    parts.push(ctx._thinkingStatusHtml(busy));
+    parts.push(ctx._thinkingStatusHtml(busy || Boolean(historyMessage && preflight.firstStage)));
     /*
      * Display both unreachable errors and runs producing no output, including invalid or
      * unauthorized models rejected upstream without retries.

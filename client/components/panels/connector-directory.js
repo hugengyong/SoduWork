@@ -150,13 +150,18 @@
           const result = await global.soduWorkAPI.platformConnections.update(item.key,
             {connectionId:item.connectionId, tags:values, originalTags:original,
               ...(item.draftToken && {draftToken:item.draftToken})});
-          if (!result?.ok || result.connectionId !== item.connectionId) throw Error();
-          if (ctx.isCurrent?.() !== false) await platform().load({force:true});
+          if (!result?.ok || result.provider !== item.key || result.connectionId !== item.connectionId) throw Error();
+          if (!ctx.isCurrent()) return;
+          platform().applyTags(item.key, result);
+          if (item.key === 'feishu' && result.registrationId && result.registrationId === item.registrationId) {
+            ctx.onTagsSaved('personal', result.registrationId, tags().safe(result.tags));
+          }
         } else {
           const result = await ctx.editorContext().api.updateConnectorTags(item.id, values, original, current.kind === 'company');
-          if (!result?.ok) throw Error();
+          const saved = result?.[current.kind]?.find(row => row.id === item.id);
+          if (!result?.ok || !saved) throw Error();
+          if (ctx.isCurrent()) ctx.onTagsSaved(current.kind, item.id, tags().safe(saved.tags));
         }
-        if (ctx.isCurrent?.() !== false) await ctx.onPlatformConnectionChanged();
         if (live()) ctx.closeModal();
       } catch {
         if (!live()) return;
@@ -352,7 +357,7 @@
     content.querySelector('[data-connection-empty-add]').onclick=()=>{
       if (directory.filter!=='all') {
         directory.filter='all';
-        content._connectorUpdate();
+        ctx.clearSearch();
       } else if (guided()) ctx.createConnection();
       else openLibrary(ctx);
     };

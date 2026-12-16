@@ -54,7 +54,8 @@
     get _mateMention() { return _mateMention; }, set _mateMention(value) { _mateMention = value; },
     get _cancel() { return _cancel; },
     get _stopState() { return _stopState; },
-    get _sendState() { return _sendState; },
+    get _sendState() { return _sendPreflight?.followUp?.state() || _sendState; },
+    get _paintActionState() { return _paintActionState; },
     get _sendPreflight() { return _sendPreflight; }, set _sendPreflight(value) { _sendPreflight = value; },
     get _beginSendState() { return _beginSendState; },
     get _finishSendState() { return _finishSendState; },
@@ -508,7 +509,7 @@
   }
   function _workStatus() {
     const status = global.ChatStatus;
-    if (status && typeof status.work === 'function') return status.work(_snap, _pending, _ref);
+    if (status && typeof status.work === 'function') return status.work(_snap, _pending, _ref, _sendPreflight?.firstStage);
     if (_pending) return '正在发送…';
     return _runtimeBusy() ? '正在处理…' : '正在想…';
   }
@@ -589,9 +590,10 @@
     // stop action instead of keeping the primary button disabled as "sending".
     if (_sendState === 'sending' && _stopCapable()) _sendState = 'idle';
     root.dataset.stopState = _stopState;
-    root.dataset.sendState = _sendState;
+    const sendState = context._sendState;
+    root.dataset.sendState = sendState;
     if (global.ChatTools && typeof ChatTools.paintSendButton === 'function') {
-      ChatTools.paintSendButton(root, _runtimeBusy(), _messageAttachments, _stopState, _stopCapable(), _sendState);
+      ChatTools.paintSendButton(root, _runtimeBusy(), _messageAttachments, _stopState, _stopCapable(), sendState);
     }
     if ((_snap?.modelSelection?.model || _model)?.unavailable && !_stopCapable() && !global.PluginDebugCard?.canContinue?.(_ref)) {
       const send = root.querySelector('#nchatSend');
@@ -673,6 +675,7 @@
   function _cancel() {
     const api = _api();
     if (!api || !_ref || _stopState === 'requested') return;
+    if (_sendPreflight?.followUpGuard) _sendPreflight.followUpGuard.cancelled = true;
     const ref = _ref;
     const beforeStop = _snap;
     const token = ++_stopRequestToken;
@@ -977,6 +980,7 @@
     _workCards?.detach();
     _resetMessageRenderer();
     global.AccessControls?.destroy(document.querySelector('#cpChat .nchat'));
+    _sendPreflight?.restoreHistoryDraft?.();
     _rememberConversationDraft();
     _sendPreflight?.releaseStarterDraft?.();
     _flushConversationDrafts();

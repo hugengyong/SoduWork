@@ -183,6 +183,7 @@ function create({ root, actor, assertCurrent, open, send, received, notify }) {
           adapterId, modelName, options: { ...row.options, adapterId, modelName } });
       };
       const reply = await send(context, opened.ref, row.text, row.files, { ...row.turn,
+        ...(Number.isSafeInteger(request?.turn?.requestedAt) ? { requestedAt: request.turn.requestedAt } : {}),
         ...(request?.turn?.plugins ? { plugins: request.turn.plugins } : {}), submissionId: row.nativeSubmissionId || attempt },
         settled, row.sessionId, rememberTarget);
       if (reply?.ok) {

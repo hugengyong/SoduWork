@@ -28,6 +28,8 @@ Run `node e2e/conversation-creation.cjs` from `client/` for the isolated desktop
 
 ## Before your first message
 
+While the first message in a new local chat is starting, you can queue one more plain-text message. Type it in the chat and press Enter. Editing it cancels the pending send. If startup fails or you leave the chat before it connects, the second message stays in the draft.
+
 Before your first message, the composer checks the selected runtime and chat model. Use the action beside a missing setting, then return to your draft. The Hub overview can open runtime and model settings in the installed desktop app. While the composer is open, it reports whether those selections are ready for the signed-in account.
 
 The chat model picker retries a timed-out catalog read once and shows a reload action if loading fails or no models are available. A send timeout preserves your input; a later catalog response can update the picker but never sends the message automatically. Reload the list, select an available model, and send again.
@@ -371,7 +373,16 @@ Exit the desktop app, then set a fresh local directory in PowerShell.
 $env:SODUWORK_CONVERSATION_TIMINGS_DIR = Join-Path $env:TEMP ('soduwork-chat-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 ```
 
-Launch the desktop app from that shell. Send new ordinary chats on Pi and on the Runner you are measuring. Keep the selected model, network, and attachment sizes consistent. `click_to_durable` measures the first send until the local draft and its inputs are durably written. `dispatch_to_first_output` starts when the native turn leaves its queue after preflight and stops on its first nonempty assistant text or thinking output. Runs without model output contribute no output sample. Logs contain timings, the runtime family, and a per-process hashed attempt ID. Each process writes up to 5 MiB.
+Launch the desktop app from that shell. Send new ordinary chats on Pi and on the Runner you are measuring. Keep the selected model, network, and attachment sizes consistent.
+
+| Metric | Interval |
+| --- | --- |
+| `click_to_durable` | First send until the local draft and attachments are saved |
+| `click_to_dispatch` | Send until dispatch after preflight, including any session setup and queue wait |
+| `submission_to_dispatch` | Submission to the runtime until dispatch, including queue wait and authorization |
+| `dispatch_to_first_output` | Dispatch until the first nonempty assistant text or thinking fragment, if any |
+
+The first three intervals overlap. Add only `click_to_dispatch` and `dispatch_to_first_output` for the same attempt to estimate time to first output. Logs contain timings, the runtime family, and a per-process hashed attempt ID. Each process writes up to 5 MiB.
 
 ```powershell
 Get-ChildItem $env:SODUWORK_CONVERSATION_TIMINGS_DIR -Filter 'conversation-timing-*.jsonl' |

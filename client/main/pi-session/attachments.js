@@ -226,13 +226,17 @@ async function stageFiles(cwd, rawItems, options) {
   return { files, warnings, bytes };
 }
 
-function prompt(files) {
+function prompt(files, { turnScoped = false } = {}) {
   if (!files || !files.length) return '';
+  // Pi includes the accepted paths in each user turn. A rejected image can
+  // be removed before retry, so do not pin its path in the system prompt.
+  const useTurnPaths = turnScoped && files.some(analysisImageMime) && !files.some(file => file.attachmentId);
   const rows = files.map((file) => `- ${file.name}${file.kind === 'dir' ? '（文件夹）' : ''}` +
     (file.attachmentId ? `（附件 ID: ${file.attachmentId}）` : '') + `：${file.relative}`).join('\n');
   const hasDir = files.some((file) => file.kind === 'dir');
   return [
-    '用户在开始本次会话时提供了以下输入附件，后面是可直接读取的路径：', rows,
+    ...(useTurnPaths ? ['以用户消息中实际提交的附件清单和路径为准。']
+      : ['用户在开始本次会话时提供了以下输入附件，后面是可直接读取的路径：', rows]),
     '需要时直接读取这些路径。普通文件已复制为本轮上传输入的工作副本，只能读取；不要覆盖、重命名或删除输入文件。',
     '如需编辑、转换或生成结果，请在当前会话工作目录创建新的输出文件，并保留输入副本。',
     hasDir ? '标注为文件夹的条目是只读路径引用，可以直接列目录、读取其中的文件；不要在原目录中创建或修改文件。' : '',

@@ -102,7 +102,8 @@
   }
   function _visibleDraft(key) {
     const row = ctx._conversationDrafts.get(key);
-    return row?.rework && row.rework.owner !== _draftOwnerScope() ? undefined : row;
+    const binding = row?.review || row?.rework;
+    return binding && binding.owner !== _draftOwnerScope() ? undefined : row;
   }
   function _setComposerRework(task, requestId) {
     _loadConversationDrafts();
@@ -157,7 +158,7 @@
           ? { owner: saved.owner, taskId: saved.taskId, requestId: saved.requestId } : null;
         const keptEmpty = keepsEmptyFirstSend(key, row?.firstSendRetry);
         if (key && (rework || !saved && (text.trim() || skills.length || keptEmpty || row?.rework?.taskId && row.rework.owner)))
-        ctx._conversationDrafts.set(key, { text, skills, updatedAt: updatedAt || Date.now(), ...(rework ? { rework } : {}), ...(row.rework ? { rework: row.rework } : {}), ...(row.firstSendRetry ? { firstSendRetry: row.firstSendRetry } : {}) });
+        ctx._conversationDrafts.set(key, { text, skills, updatedAt: updatedAt || Date.now(), ...(rework ? { rework } : {}), ...(row.review ? { review: row.review } : {}), ...(row.firstSendRetry ? { firstSendRetry: row.firstSendRetry } : {}) });
       });
     } catch (_) { /* a corrupt browser draft must never block the chat */ }
   }
@@ -174,7 +175,7 @@
         .sort((a, b) => a[1].updatedAt - b[1].updatedAt)
         .slice(-30)
         .map(([key, row]) => ({ key, text: String(row.text || ''), skills: _skillDraftNames(row.skills),
-          updatedAt: row.updatedAt, ...(row.rework ? { rework: row.rework } : {}), ...(row.rework ? { rework: row.rework } : {}), ...(row.firstSendRetry ? { firstSendRetry: row.firstSendRetry } : {}) }));
+          updatedAt: row.updatedAt, ...(row.rework ? { rework: row.rework } : {}), ...(row.review ? { review: row.review } : {}), ...(row.firstSendRetry ? { firstSendRetry: row.firstSendRetry } : {}) }));
       if (rows.length) storage.setItem(ctx._draftStorageKey, JSON.stringify(rows));
       else storage.removeItem(ctx._draftStorageKey);
     } catch (_) { /* memory storage remains the source of truth if quota is full */ }
@@ -213,6 +214,21 @@
     const existing = ctx._conversationDrafts.get(resolvedKey)?.rework;
     const storedRework = existing?.owner === owner ? existing : null;
     const rework = resolvedKey === ctx._sessionId ? _composerRework() : storedRework;
+    // Restored text alone must never authorize a review or silently become a chat turn.
+    const opts = ctx._sessionOptions;
+    const previous = _visibleDraft(resolvedKey);
+    let review = previous?.review;
+    // Keep the manual template in memory across chat switches. It grants no send context.
+    let manualTemplate = previous?.manualTemplate;
+    if (resolvedKey === ctx._sessionId && opts?.acceptanceExecutionSession && opts.acceptanceMode === 'manual' &&
+        opts.acceptanceArtifactVersionId && opts.acceptanceDraft && owner) {
+      manualTemplate = { owner, acceptanceDraftScope: opts.acceptanceDraftScope, acceptanceDraft: opts.acceptanceDraft,
+        acceptanceInstruction: opts.acceptanceInstruction, acceptanceVisibleInstruction: opts.acceptanceVisibleInstruction };
+    }
+    if (resolvedKey === ctx._sessionId && opts?.acceptanceExecutionSession && opts.acceptanceMode === 'auto' &&
+        opts.acceptanceArtifactVersionId && owner && !review) {
+      review = { owner, taskId: opts.taskRef, approvalId: opts.approvalId || '', version: opts.acceptanceArtifactVersionId };
+    }
     const memoryOnly = global.ConnectorSecretFile?.marked(text) || global.SoduWorkCreationDialogue?.active(ctx) ||
       (creating || resolvedKey.startsWith('create:') || global.SoduWorkCreation?.intent(text) ||
       ctx._conversationDrafts.get(resolvedKey)?.memoryOnly) && global.CreationCredentials?.contains(text);
@@ -220,6 +236,8 @@
         keepsEmptyFirstSend(resolvedKey, firstSendRetry)))
       ctx._conversationDrafts.set(resolvedKey, { text, skills, updatedAt: Date.now(),
         ...(memoryOnly ? { memoryOnly: true } : {}),
+        ...(manualTemplate && !review && !rework && text.trim() ? { manualTemplate } : {}),
+        ...(review && !rework && text.trim() ? { review } : {}),
         ...(rework?.owner ? { rework } : {}), ...(firstSendRetry ? { firstSendRetry } : {}) });
     else ctx._conversationDrafts.delete(resolvedKey);
     while (ctx._conversationDrafts.size > 30) {

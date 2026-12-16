@@ -187,7 +187,7 @@ test('a repository-free review opens one isolated Pi session and only a complete
 });
 
 test('a Runner review keeps its selected adapter through restoration and the Hub report', async t => {
-  const f = fixture(t), adapterId = 'codex-harness';
+  const f = fixture(t, { ok: true, verdict: 'rejected', closed: false }), adapterId = 'codex-harness';
   const result = await f.bot.run(f.task, { adapterId, accessMode:'standard', pluginId:'checker' });
   assert.ok(result.ok, result.reason);
   assert.deepEqual(f.probes, [adapterId]);
@@ -202,8 +202,9 @@ test('a Runner review keeps its selected adapter through restoration and the Hub
   await turn.beforeTurn();
   fs.writeFileSync(turn.reportPath, JSON.stringify({ verdict: 'reject', summary: '字数不足',
     checks: [{ criterion: 'c1', result: 'fail', evidence: '正文仅 20 字' }] }));
-  await turn.afterTurn('completed');
+  assert.equal((await turn.afterTurn('completed')).verdict, 'rejected');
   assert.equal(f.writes.length, 1);
+  assert.equal(f.writes[0].body.report.verdict, 'reject');
   assert.equal(f.writes[0].body.execution.agent, adapterId);
   assert.equal(f.writes[0].body.artifactVersionId, f.task.reviewArtifactId);
 });

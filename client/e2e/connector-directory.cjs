@@ -67,11 +67,49 @@ async function checkConnectionTags() {
  await fill('#capSearch','');
  await wait('document.querySelector("[data-connection-key=\\\"native:feishu:east\\\"]")');
  assert.equal(await js('document.querySelectorAll("[data-connection-key^=personal\\\\:soduwork-feishu-]").length'),0);
+ // A platform list started before the edit may finish after the updated account snapshot.
+ await page(()=>{
+   const list = soduWorkAPI.platformConnections.list;
+   soduWorkAPI.platformConnections.list = async key => {
+     const previous = await list(key);
+     if (key !== 'feishu') return previous;
+     soduWorkAPI.platformConnections.list = list;
+     return new Promise(resolve => { window.releaseOldPlatform = () => resolve(previous); });
+   };
+   window.oldPlatform = SoduWorkPlatformDirectory.load({force:true});
+ });
+ await wait('typeof window.releaseOldPlatform === "function"');
+ const chips = key => page(id=>Array.from(document.querySelector(
+   '[data-connection-key="'+id+'"] .connector-row-tags').children, chip=>chip.textContent), key);
  await edit('native:feishu:east','运营，华东');
+ await page(async()=>{window.releaseOldPlatform(); await window.oldPlatform;});
+ assert.deepEqual(await chips('native:feishu:east'),['#运营','#华东']);
+ // Hold a manual refresh across the tag write and deliver the old result last.
+ await page(()=>{
+   const read = SoduWorkAPI.myMcpServers;
+   SoduWorkAPI.myMcpServers = async () => {
+     SoduWorkAPI.myMcpServers = read;
+     const previous = await read();
+     return new Promise(resolve => { window.releaseOldCatalog = () => resolve(previous); });
+   };
+ });
+ await click('.connector-refresh');
+ await wait('typeof window.releaseOldCatalog === "function"');
  await edit('personal:figma-1','设计, 产品, 设计');
+ await page(()=>window.releaseOldCatalog());
+ await wait('!document.querySelector(".connector-refresh").disabled');
+ assert.deepEqual(await chips('personal:figma-1'),['#设计','#产品']);
  assert.deepEqual(await js('tagWrites'),[{id:'figma-1',tags:['设计','产品'],originalTags:[]}]);
  assert.deepEqual(await js('secondary.tags'),['运营','华东']);
+ // A successful tag PATCH already includes the saved values. A failed re-read must not undo it.
+ await page(()=>{
+   window.restoreCatalog = SoduWorkAPI.myMcpServers;
+   SoduWorkAPI.myMcpServers = async () => { throw Error('Offline after saving'); };
+ });
  await edit('company:company-2','客户, 销售');
+ await page(()=>{ SoduWorkAPI.myMcpServers = window.restoreCatalog; });
+ assert.deepEqual(await chips('company:company-2'),['#客户','#销售']);
+ report.checks.push('Saved tags survive stale and unavailable catalog reads');
  assert.deepEqual(await js('connectionData.company.find(row=>row.id==="company-2").tags'),['客户','销售']);
  await edit('personal:readonly-1','资料, 归档');
  assert.deepEqual(await js('connectionData.personal.find(row=>row.id==="readonly-1").tags'),['资料','归档']);
@@ -100,6 +138,26 @@ async function checkConnectionTags() {
  assert.equal(await js('newAccounts.pop().assetId'),'custom-1');
  await edit('personal:figma-1','');
  assert.deepEqual(await js('tagWrites.at(-1)'),{id:'figma-1',tags:[],originalTags:['设计','产品']});
+ // Even returning to the same identity must not admit a write from the previous session.
+ await page(()=>{
+   const write = SoduWorkAPI.updateConnectorTags;
+   SoduWorkAPI.updateConnectorTags = (id, tags) => {
+     SoduWorkAPI.updateConnectorTags = write;
+     return new Promise(resolve => { window.finishOldWrite = () => resolve({ok:true,personal:[{id,tags}]}); });
+   };
+ });
+ await click('[data-connection-key="personal:figma-1"] .connector-row-tags');
+ await fill('[data-connection-tags]','old-session');
+ await click('[data-tags-save]');
+ await wait('typeof window.finishOldWrite === "function"');
+ await page(async()=>{
+   window.dispatchEvent(new Event('soduwork-data-scope-changed'));
+   await SoduWorkCapabilities.openConnectorDirectory();
+   window.finishOldWrite();
+ });
+ await wait('document.querySelector("[data-connection-key=\\"personal:figma-1\\"]")');
+ assert.deepEqual(await chips('personal:figma-1'),[]);
+ report.checks.push('A previous session cannot change tags after a scope reset');
  await page(async()=>{
    delete soduWorkAPI.platformConnections.list;
    delete soduWorkAPI.platformConnections.create;
@@ -297,7 +355,12 @@ app.whenReady().then(async()=>{try{
  assert.equal(await count(),1);
  assert.equal(await js('document.querySelector(".connector-row-name").textContent'),'客户服务');
  assert.equal(await js('document.querySelector(".connector-quick").textContent'),'重新授权');
- await click('[data-connection-group=all]');
+ await fill('#capSearch','no-matching-connector');
+ assert.equal(await count(),0);
+ await click('[data-connection-empty-add]');
+ assert.equal(await js('document.querySelector("#capSearch").value'),'');
+ assert.equal(await count(),5);
+ report.checks.push('Clear filters restores all connections and clears search');
  await page(()=>{
   const sort=document.querySelector('[data-connection-order]');
   sort.value='name';sort.dispatchEvent(new Event('change'));

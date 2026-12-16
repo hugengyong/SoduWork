@@ -1098,6 +1098,7 @@
           acceptanceExecutionSession: q.acceptanceExecutionSession === true,
           acceptanceAttachmentIds: Array.isArray(q.acceptanceAttachmentIds) ? q.acceptanceAttachmentIds.slice() : [],
           acceptanceInstruction: q.acceptanceInstruction || '', requirementTimeline: q.requirementTimeline,
+          acceptanceArtifactVersionId: q.acceptanceArtifactVersionId,
           acceptanceMode: q.acceptanceMode, approvalId: q.approvalId || '', reworkSession: q.reworkSession === true,
             projectId: q.projectId || '', repoId: q.repoId || '',
             queueMode: q.queueMode || '', task: q.task || null },
@@ -1129,15 +1130,17 @@
         if (typeof petSay === 'function') petSay('\u4efb\u52a1\u4f1a\u8bdd\u6a21\u5757\u8fd8\u6ca1\u6709\u52a0\u8f7d\u5b8c\u6210');
         return false;
       }
+      let reviewError = '';
       return Promise.resolve(NativeChat.openTask(
         q.taskId, q.taskTitle || "当前协作需求",
-        { source: q.source || 'task-open', chatId: q.chatId || '',
+        { ...(acceptanceTask ? {onDraftConflict: reason => { reviewError = reason; }} : {}), source: q.source || 'task-open', chatId: q.chatId || '',
           navigation: q.navigation === true, forceNew: Boolean(q.forceNew), reuseCurrent: Boolean(q.reuseCurrent),
           reuseExecutionSession: q.reuseExecutionSession === true,
           acceptanceSession: q.acceptanceSession === true,
           acceptanceExecutionSession: q.acceptanceExecutionSession === true,
           acceptanceAttachmentIds: Array.isArray(q.acceptanceAttachmentIds) ? q.acceptanceAttachmentIds.slice() : [],
           acceptanceInstruction: q.acceptanceInstruction || '', requirementTimeline: q.requirementTimeline,
+          acceptanceArtifactVersionId: q.acceptanceArtifactVersionId,
           acceptanceMode: q.acceptanceMode, approvalId: q.approvalId || '', reworkSession: q.reworkSession === true,
             projectId: q.projectId || '', repoId: q.repoId || '',
             queueMode: q.queueMode || '', task: q.task || null },
@@ -1147,7 +1150,7 @@
           const focused = await NativeChat.focusApproval(q.taskId, q.approvalId);
           if (!focused && typeof petSay === 'function') petSay('该确认已处理或状态已变化，请查看当前需求记录');
         }
-        if (!ok && typeof petSay === 'function') petSay("这项需求的协作会话暂时不可用，请重试");
+        if (!ok && typeof petSay === 'function') petSay(reviewError || "这项需求的协作会话暂时不可用，请重试");
         return Boolean(ok);
       }).catch((error) => {
         if (chatOpenSeq !== _chatOpenSeq) return false;

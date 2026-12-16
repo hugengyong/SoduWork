@@ -160,7 +160,7 @@ function _wire(BrowserWindow, handle) {
   if (!handle || _wired.has(handle)) return;
   _sharedHistory?.observe(handle, require('../conversation/requirement-context').cachedIdentity(_app));
   const timing = require('../conversation/send-timing.cjs');
-  if (timing.enabled) handle.measureDispatch = attempt => timing.observeDispatch(handle, attempt);
+  if (timing.enabled) handle.measureDispatch = (attempt, requestedAt) => timing.observeDispatch(handle, attempt, requestedAt);
   const dispose = handle.on((touched, snapshot) => {
     _push(BrowserWindow, handle, touched, snapshot);
     if (handle.detached) _scheduleRelease(handle);
@@ -1230,7 +1230,7 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
         readOnly: spec.readOnly,
         accessPolicy: spec.accessPolicy,
         skillDirs: spec.skillDirs, optionalSkillDirs: spec.optionalSkillDirs,
-        resolveEnabledSkills: liveSkills.refresh,
+        prefetchSkillPolicy: liveSkills.prefetch, resolveEnabledSkills: liveSkills.refresh,
         resolveSkills: skillTurn.resolver({ app, identity, identityOf: sendIdentityOf || identityOf,
           skillDirs: () => _skillDirs(app),
           onResolved: (submissionId, items) => require('./skill-failure-context.cjs').prepared(session.get(ref), submissionId, items) }),
@@ -1285,7 +1285,9 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
           ..._entryContextPrompts(opts.contextPrompts),
           ...(editSource ? [editSource.guide] : []),
           ...(memoryContext.prompt ? [memoryContext.prompt] : []),
-          ...(staged.files.length ? [attachments.prompt(staged.files)] : []),
+          ...(staged.files.length ? [attachments.prompt(staged.files, {
+            turnScoped: (opts.adapterId || 'pi') === 'pi' && !spec.taskRef,
+          })] : []),
         ],
         ...dormantRunner,
         resumePath: resume && !work.bootstrap ? resume.path : '',
@@ -1567,7 +1569,7 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
         throw Error('请在来源电脑的验收入口继续这次验收');
       if (acceptance) rawOptions = { ...(rawOptions || {}), taskId: acceptance.taskRef,
         taskExecution: { acceptanceOnly: true, acceptanceMode: acceptance.acceptanceMode, approvalId: acceptance.approvalId,
-          ...Object.fromEntries(['acceptanceDraft', 'acceptanceInstruction'].filter(key =>
+          ...Object.fromEntries(['acceptanceDraft', 'acceptanceInstruction', 'acceptanceArtifactVersionId'].filter(key =>
             typeof rawOptions?.taskExecution?.[key] === 'string').map(key => [key, rawOptions.taskExecution[key]])),
           ...(acceptance.acceptanceAttachmentIds ? { acceptanceAttachmentIds: acceptance.acceptanceAttachmentIds } : {}) } };
       else if (rawOptions?.taskExecution?.acceptanceOnly) {
@@ -1813,7 +1815,8 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
     const titleRequest = !workflowTurn && !taskId && !automationTurn && !appRequest && !rawOptions?.nativeRelayGuard
       ? firstTurnTitle.prepare(s, text) : null;
     if (guardFirstSend && !workflowTurn) { await guardFirstSend(); guardFirstSend.beforeDispatch(); }
-    if (!workflowTurn && s.measureDispatch) sendOptions.observeDispatch = s.measureDispatch(sendOptions.submissionId);
+    if (!workflowTurn && s.measureDispatch)
+      sendOptions.observeDispatch = s.measureDispatch(sendOptions.submissionId, rawOptions?.requestedAt);
     const submitted = workflowTurn || (typeof s.submit === 'function'
       ? await s.submit(text, staged.files, sendOptions)
       : { accepted: true, queued: false, completion: s.send(text, staged.files, sendOptions) });
@@ -1824,7 +1827,7 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
     }
     // Switchable handles keep assignments in a proxy overlay, including clears.
     if (s.requirementBotStart) s.requirementBotStart = null;
-    if (!submitted.queued) void firstTurnTitle.accepted(s, titleRequest);
+    if (!submitted.queued) void firstTurnTitle.accepted(s, titleRequest, submitted.completion);
     if (observe) observe(Promise.resolve(submitted.completion));
     Promise.resolve(submitted.completion).then((r) => {
       if (!r || !r.ok) _publish(BrowserWindow, s, {

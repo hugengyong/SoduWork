@@ -129,3 +129,14 @@ test('binding repair preserves task, execution-device, reviewer and pinned-appro
     assert.equal(f.calls.includes('sent'), false, change);
   }
 });
+
+test('native send refuses a replaced delivery before a model or attachment turn is submitted', async t => {
+  const f = fixture(t);
+  assert.equal(await f.open(), true);
+  f.context.artifactVersionId = 'new-version';
+  const response = await f.send(f.task.id, {acceptanceMode:'auto', acceptanceArtifactVersionId:'v1'});
+  assert.equal(response.ok,false);
+  assert.match(response.reason,/版本已变化/);
+  assert.deepEqual(f.calls,['bound','prepared']);
+  assert.deepEqual(f.prompts,[]);
+});

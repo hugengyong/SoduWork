@@ -23,6 +23,7 @@
   let catalogReady = false;
   const loadErrors = new Map();
   let skillEditRevision = 0, connectorEditRevision = 0;
+  let connectorScope = 0;
   const ICON = {
     plugins: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h5a3 3 0 1 1 6 0h4v5a3 3 0 1 1 0 6v4h-5a3 3 0 1 0-6 0H4v-5a3 3 0 1 0 0-6z"/></svg>',
     connections: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 15 6-6m-4-2 2.5-2.5a4.25 4.25 0 0 1 6 6L17 13m-4 4-2.5 2.5a4.25 4.25 0 0 1-6-6L7 11"/></svg>',
@@ -193,15 +194,17 @@
     }
     async function read(section, fetch, apply) {
       if (onlySection && onlySection !== section) return;
+      const edited = () => section === 'connections' && connectorEdits !== connectorEditRevision;
       try {
         const value = await fetch();
-        if (revision !== loadRevision) return;
+        if (revision !== loadRevision || edited()) return;
         loadErrors.delete(section);
         apply(value);
       } catch (error) {
-        if (revision !== loadRevision) return;
+        const lostAccess = [401, 403].includes(Number(error?.status));
+        if (revision !== loadRevision || (edited() && !lostAccess)) return;
         loadErrors.set(section, errorText(error, '刷新失败'));
-        if ([401, 403].includes(Number(error?.status))) {
+        if (lostAccess) {
           if (section === 'skills') { data = null; enabled.clear(); saved.clear(); }
           if (section === 'connections') { connectorSync?.reset(); mcp = null; companyMcp.clear(); }
         }
@@ -221,7 +224,7 @@
         if (connectorSync && !await connectorSync.flush()) throw new Error('请先重试保存连接器选择');
         if (revision === loadRevision) return SoduWorkAPI.myMcpServers();
       }, value => {
-        if (connectorEdits === connectorEditRevision) connectorController().replace(value || { company: [], personal: [], enabledCompany: [] });
+        connectorController().replace(value || { company: [], personal: [], enabledCompany: [] });
       }),
       read('plugins', () => SoduWorkCapabilityPlugins.load(value => {
         if (revision !== loadRevision) return;
@@ -512,6 +515,14 @@
       ' · 技能 ' + displayCount('skills', enabled.size);
   }
 
+  function clearSearch() {
+    query = '';
+    const search = document.getElementById('capSearch');
+    if (search) search.value = '';
+    renderContent();
+    search?.focus({ preventScroll: true });
+  }
+
   function pluginContext() {
     return {
       api: SoduWorkAPI,
@@ -520,10 +531,7 @@
       openModal: openModal, closeModal: closeModal, say: say, errorText: errorText,
       openSkillImport: (file, preview, receipt) => capabilityEditors().openImportPreview(file, preview, receipt),
       refresh: function () { render(); },
-      clearSearch: function () {
-        query = ''; const search = document.getElementById('capSearch');
-        if (search) search.value = ''; renderContent(); search?.focus({ preventScroll: true });
-      },
+      clearSearch,
       openMarket: function () {
         viewRevision++; tab = 'market'; query = ''; render();
       },
@@ -598,7 +606,7 @@
         }
         const mcpReady = await SoduWorkPluginMcpGate.ensure(item, {
           api: SoduWorkAPI, say, errorText, viewRevision: () => viewRevision,
-          setCatalog: function (value) { connectorController().replace(value); },
+          setCatalog: function (value) { connectorEditRevision++; connectorController().replace(value); },
           openPanel: function () { tab = 'connections'; return openCapabilityPanel(); },
           openEditor: openMcpEditor,
           openImport: options => window.SoduWorkMcpManagement.openImport(editorContext(), options),
@@ -838,11 +846,16 @@
   }
 
   function connectorDirectoryContext() {
-    const owner = SoduWorkAPI.taskStorageKey();
+    const owner = SoduWorkAPI.taskStorageKey(), scope = connectorScope;
+    const isCurrent = () => scope === connectorScope && owner === SoduWorkAPI.taskStorageKey();
     return {
       mcp, data, companyMcp, query, matches, h, ICON, sectionTitle, empty,
-      isCurrent: () => owner === SoduWorkAPI.taskStorageKey(),
-      refresh: () => owner === SoduWorkAPI.taskStorageKey() && loadCurrent('connections'),
+      isCurrent, clearSearch,
+      refresh: () => isCurrent() && loadCurrent('connections'),
+      onTagsSaved: (kind, id, tags) => {
+        connectorEditRevision++;
+        connectorController().applyTags(kind, id, tags);
+      },
       openMcpEditor, createConnection, capabilityEditors, editorContext, openModal, closeModal,
       getMcp: () => mcp, toggle: (kind, id) => { connectorEditRevision++; connectorController().toggle(kind, id); },
       retry: () => connectorController().flush(), state: () => connectorController().state(), onPlatformChanged: syncHead, onPlatformConnectionChanged: syncPlatformSelection,
@@ -851,10 +864,12 @@
 
   async function syncPlatformSelection() {
     const revision = loadRevision, owner = SoduWorkAPI.taskStorageKey();
+    const edits = ++connectorEditRevision;
+    const current = () => revision === loadRevision && edits === connectorEditRevision && owner === SoduWorkAPI.taskStorageKey();
     try {
-      if (!await connectorController().flush()) return;
+      if (!await connectorController().flush() || !current()) return;
       const value = await SoduWorkAPI.myMcpServers();
-      if (revision === loadRevision && owner === SoduWorkAPI.taskStorageKey()) connectorController().replace(value);
+      if (current()) connectorController().replace(value);
     } catch (_) { /* Keep the visible account state; a manual refresh can retry the directory. */ }
   }
 
@@ -872,7 +887,7 @@
     return connectorSync;
   }
   window.addEventListener('soduwork-data-scope-changed', () => {
-    loadRevision++; viewRevision++;
+    loadRevision++; viewRevision++; connectorScope++;
     catalogReady = false; loadErrors.clear();
     loadFlight = null; data = null; mcp = null; runtimeSkills = new Map(); runtimeRevision++; query = '';
     const body = document.getElementById('capBody'); if (body) body.textContent = '';
@@ -988,7 +1003,7 @@
         if (dirty() && !await controller.save()) throw new Error('请先保存当前的技能选择');
       },
       setState: function (nextMcp, nextData) {
-        if (nextMcp) connectorController().replace(nextMcp);
+        if (nextMcp) { connectorEditRevision++; connectorController().replace(nextMcp); }
         data = nextData || data;
       },
     };

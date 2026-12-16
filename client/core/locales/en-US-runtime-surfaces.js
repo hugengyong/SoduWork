@@ -43,6 +43,8 @@
     "需求正在派发": "Dispatching issue",
     "{value1}，将自动重试": "{value1}. Retrying automatically.",
     "{value1}，将自动重试 · {value2} 项受阻": "{value1}. Retrying automatically. {value2} blocked.",
+    "输入框中有其他验收草稿。请先保存需要的内容，清空输入框后再打开本次验收。": "Another review draft is in the composer. Save any text you need, then clear the composer before opening this review.",
+    "请重新打开验收草稿，或先清空输入框再输入普通消息。": "Reopen the review draft, or clear the composer before typing a regular message.",
     "允许自动验收完全访问？": "Allow full access for automatic reviews?",
     "允许自动处理完全访问？": "Allow full access for automatic execution?",
     "仅限本机当前账号的后续任务": "Only for this account on this device",
