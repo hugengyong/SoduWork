@@ -90,7 +90,7 @@ function fixture(options = {}) {
       if (name === '../conversation/device-local-continuation.cjs') return require('../main/conversation/device-local-continuation.cjs');
       if (name === '../conversation/retired-tool-continuation.cjs') return require('../main/conversation/retired-tool-continuation.cjs');
       if (name === '../agent-runtime/switchable-conversation') return require('../main/agent-runtime/switchable-conversation');
-      if (!['../native-locale.cjs', '../agent-runtime/runtime-catalog', '../access-control/policy', '../access-control/preferences', '../access-control/automation-access', '../platform-connections/runtime.cjs', '../conversation/history-access', '../conversation/requirement-partitions.cjs', '../conversation/requirement-history-preview.cjs', '../conversation/native-history-opening.cjs', '../conversation/requirement-context', '../conversation/acceptance-session', '../conversation/work-conversation-opening', '../conversation/delivery-workspace.cjs', '../conversation/enabled-skill-catalog.cjs', '../conversation-connectors.cjs', './resume-cwd', './task-access'].includes(name)) throw Error('Unexpected dependency ' + name);
+      if (!['../native-locale.cjs', '../agent-runtime/runtime-catalog', '../access-control/policy', '../access-control/preferences', '../access-control/automation-access', '../platform-connections/runtime.cjs', '../conversation/history-access', '../conversation/requirement-partitions.cjs', '../conversation/requirement-history-preview.cjs', '../conversation/native-history-opening.cjs', '../conversation/requirement-context', '../conversation/acceptance-session', '../conversation/work-conversation-opening', '../conversation/delivery-workspace.cjs', '../conversation/enabled-skill-catalog.cjs', '../conversation/connector-checkpoint.cjs', '../conversation-connectors.cjs', './resume-cwd', './task-access'].includes(name)) throw Error('Unexpected dependency ' + name);
       return require(path.join(__dirname, '../main/pi-session', name));
     },
   });
@@ -272,7 +272,7 @@ test('history navigation reads the authorized transcript before credentials and 
   assert.equal(original.calls[0].resumeAt, row.at);
 });
 
-test('a foreign requirement and retired viewer stay inaccessible through the desktop even with a saved link', async t => {
+test('a saved local requirement opens on the desktop while retired viewer links remain invalid', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'requirement-view-open-'));
   const app = { getPath: () => root }, a = automationIdentity(), b = automationIdentity('second');
   const session = { findBySessionId: () => null };
@@ -286,17 +286,19 @@ test('a foreign requirement and retired viewer stay inaccessible through the des
   await history.store.saveDeviceHistory(row.id, { coverage: { complete: true, sources: [] }, snapshot: {
     tools: [], messages: [{ role: 'assistant', text: 'Local archived answer' }] } }, { expectedRevision: row.replicaRevision });
   const page = await history.page({});
-  assert.deepEqual(page.chats, []);
-  assert.deepEqual(page.localCatalog.items, []);
-  const f = fixture({ app, identity:b, session, sharedHistory:history });
+  assert.deepEqual(page.chats.map(item => item.id), [row.id]);
+  assert.deepEqual(page.localCatalog.items.map(item => item.id), [row.id]);
+  const f = fixture({ app, identity:b, session, sharedHistory:history,
+    openReply: handle => ({ ok: true, snapshot: handle.snapshot() }) });
   const retired = 'rq-view-' + require('node:crypto').createHash('sha256').update(row.id).digest('hex');
-  for (const id of [retired, row.id]) {
-    assert.equal((await f.open({chatId:id, historyIntent:'view'})).ok, false);
-    assert.equal((await f.open({chatId:id, historyIntent:'continue'})).ok, false);
-  }
+  for (const historyIntent of ['view', 'continue'])
+    assert.equal((await f.open({ chatId: retired, historyIntent })).ok, false);
+  const view = await f.open({ chatId: row.id, historyIntent: 'view' });
+  assert.equal(view.ok, true, view.reason);
+  assert.equal(view.snapshot.messages[0].text, 'Local archived answer');
   assert.equal(global.fetch.mock.callCount(), 0);
   assert.equal(f.calls.length, 0);
-  assert.equal(f.ownerActions.length, 0);
+  assert.deepEqual(f.ownerActions.map(([action, , actor]) => [action, actor]), [['bind', b]]);
 });
 
 test('sidebar previews restore the owner’s model from the selected Pi branch across A → B → A', async t => {
@@ -751,13 +753,15 @@ test('ordinary desktop chat saves a new session summary without reading private 
     assert.equal(privateOpens.calls.at(-1).deliveryWorkspace, null);
     assert.ok(privateOpens.calls.at(-1).contextPrompts.some(value => value.includes('synthetic private memory')));
     assert.ok(privateHandle.ui.memoryScopes.length);
-    assert.throws(() => access.assertDeviceReadable(app, privateRow.id, access.actor(app, b), privateRow));
+    assert.equal(access.assertDeviceReadable(app, privateRow.id, access.actor(app, b), privateRow).sharedOnDevice, true);
+    assert.throws(() => access.assertReadable(app, privateRow.id, access.actor(app, b), privateRow));
+    assert.throws(() => memories.binding(app, privateRow.id, b));
   }
   assert.equal(organizationReads, 2);
   await history.register([row, privateRow]);
   assert.deepEqual((await history.page()).chats.map(chat => chat.id).sort(), ['ordinary', 'private']);
   current = b;
-  assert.deepEqual((await history.page()).chats.map(chat => chat.id), ['ordinary']);
+  assert.deepEqual((await history.page()).chats.map(chat => chat.id).sort(), ['ordinary', 'private']);
 });
 
 test('a downloaded transcript cannot shadow the cloud original on repeated desktop opens', async t => {
@@ -842,7 +846,7 @@ test('a downloaded account transcript cannot intercept authenticated original op
 for (const adapterId of ['claude', 'harness2']) {
   test(`${adapterId}: retired local history opens a passive transcript without resolving credentials or starting a runtime`, async () => {
     const actor = automationIdentity();
-    const local = { id: 'retired-' + adapterId, adapterId,
+    const local = { id: 'retired-' + adapterId, adapterId, localReplica: true, creator: { account: 'owner', hub: actor.hub },
       workOwner: require('../main/platform-connections/runtime.cjs').scope(actor) };
     const projection = { sessionId: local.id, localReplica: true, readOnly: true };
     let reads = 0;
@@ -860,7 +864,8 @@ for (const adapterId of ['claude', 'harness2']) {
 
 test('owned local history remains readable offline without starting a runtime or changing cloud access', async () => {
   for (const unavailable of [async () => null, async () => { throw Error('Hub offline'); }]) {
-    const local = { id: 'offline-native', adapterId: 'codex-harness',
+    const local = { id: 'offline-native', adapterId: 'codex-harness', localReplica: true,
+      creator: { account: 'owner', hub: automationIdentity().hub },
       workOwner: require('../main/platform-connections/runtime.cjs').scope(automationIdentity()) };
     const projection = { sessionId: local.id, localReplica: true, readOnly: true };
     const f = fixture({ identityOf: unavailable, sharedHistory: {

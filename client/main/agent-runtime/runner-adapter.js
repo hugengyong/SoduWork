@@ -1938,6 +1938,18 @@ async function createRunnerHandle(request, defaults, initialSession) {
       });
       if (gate.canStart() && samePolicy()) await beginFileJournal(turn?.runnerUserMessage?.submissionId ||
         'turn:' + state.alias + ':' + (state.turnSerial + 1) + ':' + Date.now().toString(36));
+      if (opts.recallPersonal && turn && gate.canStart() && samePolicy() && !stopped() &&
+          !attachments?.length && !options.plugins?.length && !options.pluginIds?.length &&
+          !options.skills?.length && !options.controlled &&
+          !options.internal && !options.taskId && !handle.taskRef && !handle.taskIds?.length &&
+          !options.goalMode && !state.goalVisible && !state.taskGoalContract && state.intent !== 'goal' &&
+          options.source !== 'automation' && !handle.appPluginId && !opts.appContext && options.recordUser !== false) {
+        const prompt = options.promptText || _conversationPrompt(text, { ...opts, intent: state.intent,
+          accessPolicy: state.nextAccessPolicy || state.accessPolicy }, state.messages, state.messages.length - 1);
+        const reference = await require('../conversation/local-fork-recall.cjs').runnerReference(
+          opts.recallPersonal, state, turn, prompt, opts.contextPrompts || []);
+        if (reference) options = { ...options, promptText: reference + prompt };
+      }
     } catch (error) {
       preparationError = error;
     } finally {

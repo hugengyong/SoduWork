@@ -37,6 +37,26 @@
     if (viewBeforeReview || !identity || identity.endsWith('@unbound') || identity !== storageKey()) return;
     try { localStorage.setItem(identity + ':requirement-view', JSON.stringify({ ...R.viewSettings(state), v: 2 })); } catch (_) {}
   }
+  const densities = ['small', 'medium', 'large'];
+  function syncGanttDensity() {
+    const root = panel();
+    if (!root || state.view !== 'gantt') return;
+    const saved = Store.cfg?.ganttDensity;
+    const size = densities.includes(saved) ? saved : 'medium';
+    if (root.dataset.ganttDensity === size) return;
+    const scroll = root.querySelector('.gv-body');
+    const lane = scroll?.querySelector('.gv-headlane');
+    const row = scroll?.querySelector('.gv-row:not(.gv-headrow)');
+    // Keep the same date and requirement at the leading edge without rebuilding the chart.
+    const left = lane?.offsetWidth ? scroll.scrollLeft / lane.offsetWidth : 0;
+    const top = row?.offsetHeight ? scroll.scrollTop / row.offsetHeight : 0;
+    root.dataset.ganttDensity = size;
+    root.querySelectorAll('[data-rq-density]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.rqDensity === size));
+    });
+    if (left) scroll.scrollLeft = left * lane.offsetWidth;
+    if (top) scroll.scrollTop = top * row.offsetHeight;
+  }
   function context() {
     const approvals = new Map(), waiting = new Map();
     for (const item of global.TaskApprovalInbox?.snapshot?.() || []) if (!approvals.has(String(item.taskId))) approvals.set(String(item.taskId), item);
@@ -134,6 +154,7 @@
     const batchButtons = root.querySelectorAll('[data-rq-batch]');
     batchButtons.forEach(button => { button.disabled = source !== 'ready' || claiming; });
     // Connection notices do not replace cards, focus, scroll or an open menu.
+    syncGanttDensity();
     const signature = JSON.stringify([available ? 'ready' : source, R.viewSettings(state), state.movingId, state.q, state.limits, state.year, state.month, state.onlyOverdue, [...ctx.approvals], [...projects], data]);
     if (!force && signature === state.signature) return; state.signature = signature;
     const body = root.querySelector('.hb-body'), top = body.scrollTop;
@@ -172,6 +193,8 @@
     root.querySelector('#hbSearch').value = state.q;
     root.querySelectorAll('[data-rq-view]').forEach(button => { button.classList.toggle('on', button.dataset.rqView === state.view); button.setAttribute('aria-pressed', String(button.dataset.rqView === state.view)); });
     root.querySelector('#rqGroupLabel').hidden = state.view !== 'kanban';
+    root.querySelector('[data-rq-view="gantt"]').hidden = state.view === 'gantt';
+    root.querySelector('#rqGanttDensity').hidden = state.view !== 'gantt';
     const chips = root.querySelector('#rqChips'); chips.innerHTML = V.chips(state, data, ctx); chips.hidden = !chips.childElementCount;
     const count = Object.keys(V.labels).filter(key => state[key]).length;
     root.querySelector('#rqFilterCount').textContent = count || ''; root.querySelector('#rqFilterToggle').classList.toggle('on', Boolean(count));
@@ -343,6 +366,10 @@
       '<label class="rq-archive-compact">需求范围<select id="rqArchiveMore" aria-label="归档筛选"><option value="active">当前需求</option><option value="archived">已归档</option></select></label>' +
       '<label id="rqGroupLabel">看板分组<select id="rqGroup" aria-label="看板分组">' + V.options([['stage','按阶段'],['project','按项目'],['owner','按负责人']], state.group) + '</select></label>' +
       '<label>排序<select id="rqSort" aria-label="排序">' + V.options(Object.entries(R.sorts), state.sort) + '</select></label><button type="button" data-rq-view="gantt">甘特视图</button>' +
+      '<div id="rqGanttDensity" role="group" aria-labelledby="rqDensityTitle" hidden><span id="rqDensityTitle">甘特图显示密度</span>' +
+      '<div class="rq-density-options"><button type="button" class="sw-btn" data-rq-density="small">紧凑</button>' +
+      '<button type="button" class="sw-btn" data-rq-density="medium" data-i18n="gantt.density.standard" data-i18n-source="标准">标准</button>' +
+      '<button type="button" class="sw-btn" data-rq-density="large">宽松</button></div></div>' +
       batchAction + '<button type="button" data-rq-refresh>刷新需求</button><button type="button" data-rq-clear>清除筛选</button></div></div>' +
       '<div id="rqChips" class="rq-filter-chips" aria-label="已选筛选条件" hidden></div>' +
       '<div id="rqConnection" class="rq-connection" role="status" aria-live="polite" hidden><span>连接暂时中断，正在显示上次同步的需求，恢复后自动更新。</span><button type="button" data-rq-refresh>重试</button></div><main class="hb-body"></main>' +
@@ -520,6 +547,15 @@
   }
   function onClick(event) {
     const button = event.target.closest('button,[data-rq-open]'); if (!button) return;
+    if (button.hasAttribute('data-rq-density')) {
+      const size = button.dataset.rqDensity;
+      if (state.view === 'gantt' && densities.includes(size) && size !== Store.cfg.ganttDensity) {
+        Store.cfg.ganttDensity = size;
+        syncGanttDensity();
+        Store.saveCfg();
+      }
+      return;
+    }
     if (button.hasAttribute('data-rq-batch')) {
       button.closest(':popover-open')?.hidePopover();
       void claimBatch(); return;
@@ -605,6 +641,6 @@
   global.addEventListener('soduwork-task-source',() => render());
   global.addEventListener('focus', () => { void refreshOnFocus(); });
   global.addEventListener('soduwork-data-scope-changed',() => { identity = null; syncIdentity(); render(true); if (panel()?.classList.contains('show')) void loadProjects(); });
-  global.RequirementsBoard = {open,close,refresh,render,move,maintain,context};
+  global.RequirementsBoard = {open,close,refresh,render,move,maintain,context,syncGanttDensity};
   global.openHistoryBoard = open; global.openTaskCenter = open; global.closeHistoryBoard = close; global._renderHistoryBoard = render;
 })(window);

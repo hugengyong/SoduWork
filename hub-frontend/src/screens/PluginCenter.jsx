@@ -309,7 +309,7 @@ export default function PluginCenter() {
     setBusy('catalog:' + plugin.id)
     try {
       const policy = await api.updatePluginCatalogPolicy(plugin.id, {
-        ...current, installation: nextInstallation,
+        installation: nextInstallation,
       })
       setData((old) => (old || []).map((item) => item.id === plugin.id
         ? { ...item, catalogPolicy: policy } : item))

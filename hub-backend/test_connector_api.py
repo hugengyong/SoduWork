@@ -44,32 +44,6 @@ class DefinitionTests(unittest.TestCase):
         self.assertEqual(payload["apiDefinition"]["id"],row["apiDefinition"]["id"])
         self.assertEqual(payload["env"]["AUTH_KEY_KEY"],"fixture-api-key")
         self.assertNotIn("fixture-api-key",json.dumps(mcp_servers.mask(row)))
-    def test_share_and_export_reject_credentials_in_api_document(self):
-        from app.services import mcp_export
-        secret = "private-fixture-credential-9184"
-        for text in [secret, "https://docs.fixture.invalid/?value=" + secret,
-                     "https://docs.fixture.invalid/#" + secret,
-                     "https://" + secret + "@docs.fixture.invalid/",
-                     "https://docs.fixture.invalid/?value=" + "%70" + secret[1:]]:
-            with self.subTest(location=text.replace(secret, "[fixture]")):
-                doc = document(); doc["endpoints"][0]["summary"] = text
-                row = connector_api.imported(doc)
-                row.update(id="private-api", name="Fixture API")
-                row["env"]["AUTH_KEY_KEY"] = secret
-                before = copy.deepcopy(row)
-                with self.assertRaises(ValueError) as shared:
-                    mcp_export.shared_spec(row, "Company API")
-                self.assertNotIn(secret, str(shared.exception))
-                with self.assertRaises(mcp_export.ExportError):
-                    mcp_export.personal([row], {"ids": [row["id"]]})
-                self.assertEqual(row, before)
-        clean = spec(); clean["enabledTools"] = ["getHealth"]
-        result = mcp_export.shared_spec(clean, "Company API")
-        self.assertEqual(result["apiDefinition"]["id"], clean["apiDefinition"]["id"])
-        self.assertEqual(result["enabledTools"], ["getHealth"])
-        self.assertFalse(result["enabled"]); self.assertFalse(result["approved"])
-        self.assertNotIn("fixture-api-key", json.dumps(result))
-
     def test_yaml_no_alias_duplicates_and_no_variable_expansion(self):
         import yaml
         parsed=mcp_import.parse(yaml.safe_dump(document()).encode(),"api.yaml")
@@ -165,7 +139,7 @@ class APIIntegration(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as session:
             alice=await session.get(models.Client,"device-alice");path,payload=await mcp_servers.runtime_for_dispatch(session,[row["name"]],client=alice,materialize=False)
             self.assertEqual(path,"");self.assertEqual(payload["servers"][row["name"]]["apiDefinition"]["id"],row["apiDefinition"]["id"])
-    async def test_sharing_api_document_never_persists_embedded_credentials(self):
+    async def test_removed_company_sharing_api_does_not_accept_credentials(self):
         secret = "private-fixture-credential-9184"
         doc = document(); doc["endpoints"][0]["summary"] = "https://docs.fixture.invalid/?value=" + secret
         row = connector_api.imported(doc); row.update(id="private-api", name="Fixture API")
@@ -175,10 +149,10 @@ class APIIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved.status_code, 200, saved.text)
         shared = await self.req("POST", "/mcp-servers/private-api/share", who="alice",
                                 json={"confirmed": True, "name": "Company API"})
-        self.assertEqual(shared.status_code, 400, shared.text)
+        self.assertEqual(shared.status_code, 404, shared.text)
         self.assertNotIn(secret, shared.text)
         submissions = await self.req("GET", "/mcp-servers/submissions", who="alice")
-        self.assertEqual(submissions.json()["items"], [])
+        self.assertEqual(submissions.status_code, 405, submissions.text)
 
     async def test_generic_binding_refresh_export_cleanup(self):
         begun,server=await self.connect();saved=await self.req("POST","/mcp-servers/upsert",who="alice",json={"server":server})

@@ -16,6 +16,7 @@ import { pluginKind } from './plugin-catalog-model.js'
 import PluginAppTag from './PluginAppTag.jsx'
 import PluginRecommendButton from './PluginRecommendButton.jsx'
 import PluginCoverPreview from './PluginCoverPreview.jsx'
+import { recommendationTarget } from './plugin-cover.js'
 
 const WorkflowContractPanel = lazy(() => import('./PluginAuthoring.jsx')
   .then((module) => ({ default: module.WorkflowContractPanel })))
@@ -36,6 +37,7 @@ export default function PluginDetailWorkspace({
   const uiLocale = useLocale();
   plugin = catalogPlugin(plugin, uiLocale, version);
   version = { ...version, manifest: presentPlugin(version.manifest, uiLocale) };
+  const { isApp, manifestCover } = recommendationTarget(plugin)
   const capabilities = version.capabilities || {}
   const hasWorkflow = capabilities.hasWorkflow !== false &&
     (capabilities.executionMode === 'workflow' || (((version.workflow || {}).nodes || []).length > 0))
@@ -45,6 +47,7 @@ export default function PluginDetailWorkspace({
   const activeBindings = bindings.filter((item) => item.enabled && item.versionId === version.id)
   const approved = Boolean(plugin.enabled && version.trustState === 'approved' && version.enabled)
   const canManage = can('plugin.manage')
+  const showCover = plugin.catalogPolicy?.featured && plugin.catalogPolicy.coverImage
   const internalReview = Boolean(plugin.orgId)
   const canRun = can('plugin.run') && approved
   const primary = section === 'versions' && version.trustState === 'quarantined' ? null : version.trustState === 'quarantined' && canManage
@@ -70,9 +73,10 @@ export default function PluginDetailWorkspace({
           </>}
         </div>
       </div>
-      {(plugin.catalogPolicy?.featured || canManage) && <div className={'plugin-title-cover' + (plugin.catalogPolicy?.featured ? ' plugin-featured-cover' : '')}>
-        {plugin.catalogPolicy?.featured && <PluginCoverPreview url={plugin.catalogPolicy.coverUrl || version.manifest?.coverUrl || plugin.latestVersion?.manifest?.coverUrl || ''} />}
-        {canManage && <div className="plugin-cover-actions"><PluginRecommendButton plugin={plugin} version={version} disabled={Boolean(busy)}
+      {(showCover || canManage) && <div className={'plugin-title-cover' + (showCover ? ' plugin-featured-cover' : '')}>
+        {showCover && <PluginCoverPreview image={plugin.catalogPolicy.coverImage} />}
+        {canManage && <div className="plugin-cover-actions"><PluginRecommendButton key={plugin.id + ':' + isApp}
+          plugin={plugin} version={version} isApp={isApp} manifestCover={manifestCover} disabled={Boolean(busy)}
           onChanged={(_id, policy) => actions.catalogPolicyChanged?.(policy)} onOpenChanged={actions.recommendationOpenChanged} /></div>}
       </div>}
       <div className="plugin-title-aside">
@@ -138,7 +142,8 @@ export default function PluginDetailWorkspace({
         <span><Icon name="link" /></span><div><b>{tx("员工使用与需求执行分别配置")}</b><p>{tx("普通插件审核后按目录策略供员工安装；企业工作流需要执行时，再关联项目、环境和执行配置。")}</p></div>
       </section>
       {canManage && <PluginAccessPolicy key={plugin.id} pluginId={plugin.id} disabled={Boolean(busy)} />}
-      <PluginCatalogPolicy pluginId={plugin.id} value={plugin.catalogPolicy} capabilities={capabilities}
+      <PluginCatalogPolicy pluginId={plugin.id} isApp={isApp} value={plugin.catalogPolicy} capabilities={capabilities}
+        manifestCover={manifestCover}
         canManage={canManage} disabled={Boolean(busy)} categoryRevision={categoryRevision}
         onChanged={actions.catalogPolicyChanged} />
       <BindingList bindings={bindings} versions={plugin.versions || []} canManage={canManage}

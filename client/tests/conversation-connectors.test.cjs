@@ -1,4 +1,5 @@
 'use strict';
+const leaseFiles = require('../../skills/mcp-tools/scripts/lease-file.cjs');
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const connectors = require('../main/conversation-connectors.cjs');
@@ -34,13 +35,47 @@ test('ordinary turns grant only enabled approved names and never expose secrets 
   assert.deepEqual(f.requests[0].pluginIds, []);
   assert.equal(f.requests[0].conversationId, 'ordinary-conversation');
   assert.equal(f.files().length, 1);
-  assert.match(fs.readFileSync(path.join(grants._grantRoot(f.app), f.files()[0]), 'utf8'), /fixture-private-ticket-1/);
+  const stored = fs.readFileSync(path.join(grants._grantRoot(f.app), f.files()[0]), 'utf8');
+  assert.doesNotMatch(stored, /fixture-private-ticket-1/);
+  const handle = JSON.parse(a.guide.match(/--config (".*?") list/)[1]);
+  const lease = leaseFiles.load(handle).servers[grants.SERVER_NAME];
+  assert.ok(!stored.includes(lease.headers.Authorization));
+  assert.notEqual(path.basename(handle), f.files()[0]);
+  assert.equal(a.redact(lease.headers.Authorization), 'Bearer [hidden]');
+  assert.doesNotMatch(JSON.stringify(a[require('../main/agent-runtime/process-grants').REDACTIONS]), /fixture-private-ticket/);
   assert.doesNotMatch(a.guide, /fixture-private|headers|inputSchema/);
   assert.match(a.guide, /plugin_mcp_list/);
   assert.equal(a.redact('fixture-private-ticket-1'), '[hidden]');
   a.cleanup(); a.cleanup(); assert.deepEqual(f.files(), []);
   const b = await f.resolve(); assert.equal(f.policies, 2); assert.equal(f.requests.length, 2);
   b.cleanup();
+});
+test('only the active account can use a local lease and the Hub alone receives its ticket', async t => {
+  const seen = [];
+  const server = require('node:http').createServer((request, response) => {
+    seen.push([request.url, request.headers.authorization]);
+    request.resume();
+    response.end('{}');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const hub = 'http://127.0.0.1:' + server.address().port;
+  let current = { ...identity(), hub };
+  const lease = await grants.hubLease(fixture(t).app, current, async () => current, 'synthetic-ticket');
+  t.after(lease.cleanup);
+  assert.doesNotMatch(JSON.stringify(lease), /synthetic-ticket/);
+  async function send(token) {
+    const response = await fetch(lease.url, { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: '{}' });
+    assert.doesNotMatch(await response.text(), /synthetic-ticket/);
+    return response.status;
+  }
+  assert.equal(await send('invalid'), 403);
+  assert.equal(await send(lease.token), 200);
+  current = { ...identity('two'), hub };
+  assert.equal(await send(lease.token), 401);
+  lease.cleanup();
+  await assert.rejects(send(lease.token));
+  assert.deepEqual(seen, [['/api/v1/mcp', 'Bearer synthetic-ticket']]);
 });
 test('selection respects company precedence, explicit plugin grants and disabled/unapproved personal connections', () => {
   const value = { company: [{ name: 'Office', enabled: true }, { name: 'unchecked', enabled: true }],
@@ -386,7 +421,7 @@ test('production request path reads only metadata and obtains one device-scoped 
     fetchImpl: async (url, init) => {
       calls.push({ url, init });
       assert.equal(init.redirect, 'error');
-      const body = url.endsWith('/skills') ? policy() : url.endsWith('/mcp-servers') ? catalog()
+      const body = url.endsWith('/skills') ? policy() : url.endsWith('/mcp-servers?conversation=true') ? catalog()
         : { ok: true, mcpGrant: { ticket: 'http-fixture-ticket', servers: ['company', 'personal'] } };
       return { ok: true, status: 200, json: async () => body };
     } });
