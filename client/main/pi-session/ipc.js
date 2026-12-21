@@ -1281,6 +1281,7 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
         workspaces.check(workspaceBinding, cwd);
         return session.open({
         workspaceBinding, scratchWorkRoot, accessConversationId: opts.chatId,
+        ...(requirementBot ? { botModelPreflight: true } : {}),
         ...(fork ? { forkReference: fork.turns } : {}),
         ...(fork?.recall || recallPersonal ? { recallPersonal: fork?.recall || recallPersonal } : {}),
         app, identity, cwd: spec.cwd, ref, deliveryWorkspace, runtimeConversationId: resume?.runtimeConversationId,

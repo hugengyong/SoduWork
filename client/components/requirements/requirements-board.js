@@ -230,12 +230,11 @@
     const table = body.querySelector('.rq-table-wrap'); if (table) table.scrollLeft = tableLeft;
     const gantt = body.querySelector('.gv-body'); if (gantt) { gantt.scrollLeft = ganttPosition.left; gantt.scrollTop = ganttPosition.top; }
     scrolls.forEach(([id,position]) => { const lane = document.getElementById(id); if (lane) lane.scrollTop = position; });
-    // Only views without stage headers need a toolbar shortcut.
+    // Keep the same trigger across board refreshes and view changes.
     const shortcuts = root.querySelector('.rq-bot-shortcuts');
-    const showShortcuts = state.archive !== 'archived' && !body.querySelector('.rq-lane-head [data-rq-bot]');
-    if (showShortcuts !== !!shortcuts.childElementCount) {
-      shortcuts.innerHTML = showShortcuts && global.RequirementBotPanel
-        ? ['execute', 'review'].map(global.RequirementBotPanel.button).join('') : '';
+    const showBot = state.archive !== 'archived' && !!global.RequirementBotPanel;
+    if (showBot !== Boolean(shortcuts.childElementCount)) {
+      shortcuts.innerHTML = showBot ? global.RequirementBotPanel.button() : '';
     }
     if (focusAttribute) [...body.querySelectorAll('[' + focusAttribute + ']')].find(node => node.getAttribute(focusAttribute) === focusId)?.focus({preventScroll:true});
     global.RequirementBotPanel?.sync();

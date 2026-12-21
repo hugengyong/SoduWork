@@ -1714,6 +1714,15 @@
       if (data?.ok && data.task?.id === tid) void global.RequirementBots?.claimed(data.task);
       return data;
     },
+    async claimNextRequirement({projectId, includePool, agentId, accessMode}) {
+      var scope = taskStorageKey('ops'), epoch = _registrationEpoch;
+      var result = await jfetch('/team/inbox/claim-next', {
+        method: 'POST', taskScope: scope, noAuthReplay: true, signal: _abortSignal(DEFAULT_TIMEOUT),
+        body: JSON.stringify({projectId, includePool, agentId, accessMode}),
+      });
+      if (epoch !== _registrationEpoch || scope !== taskStorageKey('ops')) throw staleTaskScope();
+      return result;
+    },
     async dispatchClaimedIssue(task, agentId, {requireClaim = false, accessMode} = {}) {
       var scope = taskStorageKey('ops'), epoch = _registrationEpoch;
       var result = await jfetch('/team/inbox/' + encodeURIComponent(task.id) + '/dispatch-issue', {
