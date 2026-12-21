@@ -13,7 +13,7 @@ from packaging.requirements import Requirement
 backend = os.path.abspath(SPECPATH)
 project = os.path.dirname(backend)
 sys.path.insert(0, backend)
-from app.services.runner_sources import skill_files
+from app.services.runner_sources import PROJECT_NOTICES, skill_files
 
 release_profile = json.loads(Path(project, "tools/distribution/PUBLIC-SOURCE.json").read_text(encoding="utf-8"))
 release_review = json.loads(Path(project, "third-party/public-release.json").read_text(encoding="utf-8"))
@@ -25,7 +25,7 @@ skill_data = [(str(source), str(source.parent.relative_to(project)))
 
 # Retain the installed distributions' original LICENSE/NOTICE files, including
 # transitive requirements. Metadata collection does not import runtime modules.
-license_data = [(os.path.join(project, "LICENSE"), "third-party")]
+license_data = [(str(Path(project, name)), "third-party") for name in PROJECT_NOTICES]
 for line in Path(backend, "requirements-runner.txt").read_text(encoding="utf-8-sig").splitlines():
     if not line.strip() or line.lstrip().startswith("#"):
         continue
