@@ -153,7 +153,7 @@ def tool_risk(name: str, description: str = "") -> str:
 
 
 def _allowed(spec: dict, tool: str) -> bool:
-    return connector_model_policy.allowed(spec, tool)
+    return connector_broker.allowed(spec, tool)
 
 
 def _tools(value, spec: dict | None = None) -> list[dict]:
@@ -544,6 +544,11 @@ def _confirmed_result(provider, arguments, result):
     if provider in {"postgres", "mysql", "sqlite"}:
         return (type(result.get("inserted")) is int and result["inserted"] == 1
                 and result.get("table") == arguments.get("table") and bool(arguments.get("table")))
+    if provider == "gmail" and "reply" in arguments:
+        reply = arguments["reply"]
+        if (not isinstance(reply, dict) or not reply.get("threadId")
+                or result.get("threadId") != reply["threadId"]):
+            return False
     if provider == "linear":
         data = result.get("data")
         created = data.get("issueCreate") if isinstance(data, dict) else None
@@ -576,8 +581,10 @@ async def _confirmed_call(session, client, claims, name, spec, tool, arguments):
         timeout = min(lease.policy["timeoutSeconds"], int(spec.get("toolTimeoutSeconds") or 60))
         actor, operation, detail = await _claim_write(session, client, claims, claims["connectorSelection"], arguments)
         try:
-            if tool == "database_change":
+            if spec.get("_databasePreview") is True:
                 spec = {**spec, "_databaseApproved": True}
+            if provider == "gmail" and tool == "send_message" and "reply" in arguments:
+                spec = {**spec, "_threadApproved": True}
             result = await _connector_call(name, spec, tool, arguments, timeout, client, session, claims)
             if not _confirmed_result(provider, arguments, result):
                 raise ValueError(_UNKNOWN)

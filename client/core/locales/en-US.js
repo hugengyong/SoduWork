@@ -7,7 +7,7 @@
     '此邮箱尚未注册，请先创建账号。': 'This email is not registered. Create an account to continue.',
     '自助注册已关闭，请联系管理员。': 'Self-registration is disabled. Contact your administrator.',
     '桌面伙伴': 'Desktop companion', '选择悬浮球或动态助手': 'Choose a floating button or an animated assistant',
-    '在桌面显示': 'Show on desktop', '动作预览': 'Preview actions', '待命': 'Ready', '工作中': 'Working',
+    '动作预览': 'Preview actions', '待命': 'Ready', '工作中': 'Working',
     '桌角小星球': 'Desk Planets', '萌宠事务所': 'Pet Agency', '搭子工作室': 'Buddy Studio',
     '背包海獭': 'Backpack otter', '围巾小熊猫': 'Red panda in a scarf',
     '篮球小鸡': 'Basketball chick', '加班仓鼠': 'Overtime hamster',

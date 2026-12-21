@@ -100,6 +100,8 @@ def private_values(spec, *, result=None):
         if url.path.strip("/") or url.query:
             yield spec["url"], "secret"
         yield url.hostname, "host"
+        if url.port:
+            yield url.port, "port"
     args = spec.get("args")
     public = (_PUBLIC_DOMAINS.get(args[0]) if spec.get("command") == "soduwork-connector"
               and spec.get("type", "stdio") == "stdio" and isinstance(args, list) and len(args) == 1
@@ -126,7 +128,10 @@ def private_values(spec, *, result=None):
         kind = match[0].strip("_").lower() if match else "secret"
         yield value, kind
         if kind in {"url", "endpoint"} and isinstance(value, str) and value.startswith(("https://", "http://")):
-            yield urlsplit(value).hostname, "host"
+            endpoint = urlsplit(value)
+            yield endpoint.hostname, "host"
+            if endpoint.port:
+                yield endpoint.port, "port"
     previous_secret = False
     for arg in spec.get("args") or []:
         if previous_secret:
@@ -161,6 +166,9 @@ def _redis_index_collision(field, value, row):
 
 def _reflected(value, details, field="", depth=0, parent=None):
     if isinstance(value, dict):
+        # Results can be keyed by account or host, including inside MCP text.
+        if any(marker in value for marker, kind in details if kind in {"host", "user", "username"}):
+            return True
         return any(_reflected(v, details, str(k).lower(), depth, value) for k, v in value.items())
     if isinstance(value, list):
         return any(_reflected(v, details, field, depth, parent) for v in value)
@@ -207,7 +215,7 @@ def _sensitive(key):
             or key.endswith(("_password", "_access_token", "_refresh_token", "_secret", "_api_key")))
 
 
-def _reject_credentials(value, depth=0):
+def _reject_credentials(value, decoded_text, depth=0):
     # A provider may return credentials other than those in its own grant.
     # Inspect typed rows and JSON embedded in MCP text without rewriting data.
     if depth > 64:
@@ -220,10 +228,10 @@ def _reject_credentials(value, depth=0):
         for field, item in value.items():
             if _sensitive(field) and item is not None and item != "":
                 raise ValueError("工具返回包含凭据字段，已阻止显示")
-            _reject_credentials(item, depth + 1)
+            _reject_credentials(item, decoded_text, depth + 1)
     elif isinstance(value, (list, tuple)):
         for item in value:
-            _reject_credentials(item, depth + 1)
+            _reject_credentials(item, decoded_text, depth + 1)
     elif isinstance(value, str):
         stripped = value.strip()
         if stripped.startswith(("{", "[")):
@@ -232,7 +240,9 @@ def _reject_credentials(value, depth=0):
             except ValueError:
                 pass
             else:
-                _reject_credentials(decoded, depth + 1)
+                _reject_credentials(decoded, decoded_text, depth + 1)
+                if "\\" in stripped:
+                    decoded_text.append(json.dumps(decoded, ensure_ascii=False))
                 return
         if re.search(r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9_+./=-]{12,}", value):
             raise ValueError("工具返回包含授权信息，已阻止显示")
@@ -240,18 +250,20 @@ def _reject_credentials(value, depth=0):
 
 def check_output(spec: dict, value, *, tool_list=False):
     """Reject reflected configuration before truncation, caching or diagnostics."""
+    decoded_text: list[str] = []
     if tool_list:
         # JSON Schema property names describe inputs. Check the remaining
         # metadata independently, including provider-specific extensions.
         for tool in value:
             if isinstance(tool, dict):
-                _reject_credentials({k: v for k, v in tool.items() if k not in ("inputSchema", "outputSchema")})
+                _reject_credentials({k: v for k, v in tool.items() if k not in ("inputSchema", "outputSchema")}, decoded_text)
     else:
-        _reject_credentials(value)
+        _reject_credentials(value, decoded_text)
     private = {(str(v), kind) for v, kind in private_values(spec, result=None if tool_list else value) if v}
     if not private:
         return value
-    rendered = json.dumps(value, ensure_ascii=False, default=str)
+    # Search both the original and decoded representations without changing the response.
+    rendered = "\n".join([json.dumps(value, ensure_ascii=False, default=str), *decoded_text])
     details = []
     for text, kind in private:
         part = json.dumps(text, ensure_ascii=False)[1:-1]

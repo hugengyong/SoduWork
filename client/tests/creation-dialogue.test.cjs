@@ -252,6 +252,28 @@ test('unloading a creator disposes a local turn and blocks replay after registra
   assert.equal(f.dialogue.active(f.ctx), true);
 });
 
+test('SQL stays in the local card and only an explicit click answers the checkpoint', () => {
+  const sql = "UPDATE orders\nSET note = '<em>原样</em>'\nWHERE id = 42;";
+  for (const warning of ['', '请核对目标。\n注意外键级联。']) {
+    const f = fixture(), answers = [];
+    f.ctx._api = () => ({ answerUi: async (_, data) => { answers.push({ ...data }); return { ok: true }; } });
+    f.ctx._snap.pendingUi = { method: 'connector', requestId: 'one', kind: 'confirm', title: '确认修改记录？',
+      label: 'Orders', previewFormat: 'sql', preview: warning ? warning + '\n\n' + sql : sql };
+    f.sync();
+    const card = f.root.children.at(-1);
+    const block = card.children.find(node => node.className === 'connector-sql');
+    assert.equal(block.dataset.userContent, '');
+    assert.deepEqual(block.children.map(node => node.textContent), ['Orders', warning, sql].filter(Boolean));
+    assert.equal(f.send('确认执行'), false);
+    assert.deepEqual(answers, []);
+    const approve = card.children.find(node => node.className === 'nask-btns').children[0];
+    approve.click();
+    approve.click();
+    assert.deepEqual(answers, [{ method: 'connector', requestId: 'one', action: 'approve' }]);
+    assert.doesNotMatch(JSON.stringify([f.ctx._snap.messages, f.notices]), /UPDATE|原样/);
+  }
+});
+
 test('a removed runtime handler can only cancel its existing checkpoint', async () => {
   const f = fixture(), registry = f.window.SoduWorkCreatorRegistry;
   const answers = [];
@@ -259,6 +281,9 @@ test('a removed runtime handler can only cancel its existing checkpoint', async 
   f.ctx._snap.pendingUi = { method: 'connector', requestId: 'one', kind: 'confirm', title: 'Review',
     preview: 'preview', label: 'Request', expiresAt: Date.now() + 10000 };
   f.sync();
+  const preview = f.root.children.at(-1).children.find(node => node.className === 'connector-preview');
+  assert.equal(preview.dataset.userContent, '');
+  assert.equal(preview.textContent, 'Request\npreview');
   assert.equal(f.send('确认执行'), false);
   const approve = f.root.children.at(-1).children.find(node => node.className === 'nask-btns').children[0];
   registry.remove(registry.get('connector'));
@@ -481,6 +506,7 @@ test('private cards cannot be filled via chat, never render answers and clear de
     f.flow.compact();
     f.flow.form('Setup', '', {
       fields: [{ key: 'ACCOUNT', label: 'Account' }, { key: 'KEY', label: 'Secret', secret: true, required: true }],
+      prefill: key => key === 'ACCOUNT' ? 'private-original' : undefined,
       check: data => data.KEY ? null : { key: 'KEY', message: 'Missing secret' },
       submit(data) {
         answers.push({ ...data });
@@ -492,6 +518,7 @@ test('private cards cannot be filled via chat, never render answers and clear de
     const [account, token] = item.children.at(-2).children.map(label => label.children[0]);
     const [next, cancel] = item.children.at(-1).children;
     assert.equal(account.autocomplete, 'off');
+    assert.equal(account.value, 'private-original');
     assert.equal(token.type, 'password');
     assert.equal(token.autocomplete, 'new-password');
     assert.equal(f.send('private-chat-response'), false);

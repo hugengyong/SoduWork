@@ -14,6 +14,8 @@ Review a generated plugin in the conversation before installing it locally. For 
 
 For a connector, type a request such as “Connect to Gmail”. Choose permissions in the conversation. Sign in through the provider or enter configuration details in the setup card. Feishu and WeCom keep QR sign-in. The card stays local to this chat view. Testing and saving submit the details to your Hub and the relevant execution service. Check the reported verification level before enabling the connection. Some services can only verify the configuration.
 
+For Gmail, choose read-only access to sign in through Google when your Hub has [Google authorization configured](../hub-backend/CONNECTOR_OAUTH.en.md#gmail). The Hub renews the grant. Sign in with the original account to reconnect, or add another connection for a different mailbox. To send mail, configure a separate connection with a token that allows sending, enable writes and review each message before confirming.
+
 For a custom HTTP MCP connection, attach the redacted integration guide in connector setup and ask the assistant to create the connector. HTML guides can include placeholders such as `&lt;YOUR_API_KEY&gt;`. Remove real credentials before sending. The desktop matches the draft against services approved by your Hub. For browser sign-in, review the permissions and choose **Sign in and continue**. If sign-in is unavailable, ask your administrator to [publish the policy](../hub-backend/CONNECTOR_OAUTH.en.md), then select **Check again** in the same chat. You do not need to paste short-lived tokens. Chat asks for clarification when several environments match or the authentication method is unclear.
 
 Try “Connect to PostgreSQL #orders”. Paste a password-free connection string into the host field and enter your password in the masked field.
@@ -28,6 +30,12 @@ Choose whether to enable TLS in chat when connecting to PostgreSQL, MySQL, Mongo
 
 The Runner must pass a read-only check before you can create or reuse a database connection. Retry in chat if the Runner only checked the configuration, authentication failed or the Runner was offline. Anonymous checks confirm service availability only. SQLite checks file readability. An optional table check can verify read access to one table.
 
+If a database test fails during setup, choose **Edit connection details** to correct the affected fields in the private card. Changing the database name on the same server keeps the other entries. Changing the server address, port or account clears the previous credentials. Use **Enter credentials** to correct a single secret, then confirm the test again. Changing the transport protocol requires **Change TLS**.
+
+For MongoDB, Quick Setup accepts `user:password@host:port/database` or labeled fields in any order. The shorthand selects the target database and uses the connector's default authentication database (`admin`). Standard `mongodb://` and `mongodb+srv://` URIs use the database in the path for authentication when present. An explicit `authSource` takes precedence. If authentication fails, choose **Change authentication database** to enter the database where the account was created. The target database stays the same.
+
+To edit MongoDB documents, choose **Allow writes** and authorize record changes for the collection. When updating a previous result, check the collection, original `_id` and changed fields before confirming. An insert-only grant cannot update documents.
+
 To add another account for the same service, choose **Connect another account** from the menu on a connection card or request the service again in chat and choose **New connection**. The client suggests tags from your description. You can specify tags directly, as in “Connect to PostgreSQL #production #orders”. Each account requires separate authorization. The client never copies credentials into a new connection.
 
 After a restart, SoduWork checks each saved WeCom, DingTalk and Feishu account when you sign in. Authorize again if the grant expired or the previous sign-in was incomplete. If a check fails, open the connection to see why.
@@ -36,7 +44,7 @@ To remove one account, open its **…** menu in **My connectors** and choose **U
 
 Edit the suggested tags before confirming, or use **Edit tags** on an existing personal connection to change or clear them. Search the directory by tag. Each connection supports up to 10 tags of 24 characters each. “Use PostgreSQL #production #orders” requires a single connection matching both tags. Write tags containing spaces as `#[East Region]`. If the match is ambiguous, provide another tag or the full connection name. Tags cannot grant access or change a plugin's fixed binding. Keep credentials out of tags.
 
-Matching uses the current message. Include the account name or tags when choosing between accounts on the same service. You can also tag selected company connections and system tools. Personal tags on company connections apply only to your account on the current device. They leave the published settings unchanged and are excluded from shares and exports.
+In the same chat, you can follow up on a selected connection with “Open the second email” or “Show the next page”. The desktop stores a fingerprint of the selection locally and checks access again each turn. Name a service and tag to switch accounts. You can also tag selected company connections and system tools. Personal tags on company connections apply only to your account on the current device. They leave the published settings unchanged and are excluded from shares and exports.
 
 The first personal connection for each built-in system tool is protected. You can disable it or delete extra copies from the connection menu. In a request such as “Check GitHub PR #1911 with #work”, the client treats `#1911` as a PR number. Use brackets such as `#[1911]` to select a numeric tag explicitly.
 
@@ -44,13 +52,29 @@ Run `node e2e/conversation-creation.cjs` from `client/` for the isolated desktop
 
 ## Using a connection in an ordinary chat
 
+Ordinary messages no longer request grants for the whole MCP directory or default local accounts. Name a connection explicitly, for example “Use orders-api to check today's orders”, or select a tag. If several accounts match, choose one before querying. Explicit plugin grants remain separate.
+
+After a successful query, refer to an item by its position on the original page. The desktop keeps short-lived references in memory for up to ten minutes, scoped to this conversation, account and connection revision. Opening an item or updating it preserves the original ordering. A restart, a changed connection or an ambiguous result may require a fresh query. Each turn still needs a new grant.
+
+Selecting another connection in the same conversation stops new tool calls and renewal prompts on the previous interactive MCP lease. A write already dispatched may still complete. Check it on the original account. After a restart the desktop can revalidate the previous connection, but you need to query again to use positions.
+
+For “next page” and “previous page”, keep the same filters, ordering and page size. MySQL, PostgreSQL and SQLite must return a single-column primary key and sort by it. For MongoDB, use the default order or put `_id` last in the sort. Gmail, Google Drive, Jira and HubSpot contacts use the service's page tokens. If a list supports opening details but has no paging declaration, repeat the query instead. Positions refer to the new page after navigation. Paging keeps the original ten-minute deadline. Pages are read independently, so repeat the query and check the target if the underlying data changes.
+
+When you add another account on the same personal MCP service, the desktop can suggest a previous issuer and reuse a matching public client ID after revalidation. If the service lists multiple scopes without specifying which ones are required, select one or enter the required combination before confirming. Check the issuer and scopes in **Sign-in settings**. Sign in and review tools separately for each account.
+
+For supported updates and deletes, the Runner checks the target again if the current grant allows reads. Only `readback=verified` confirms that the observed state matched the request. If verification was unavailable or the values differ, check the target before making another change. A completed write may already have taken effect.
+
+When updating or deleting by a text key, keep its original case, accents and spaces. The MySQL, PostgreSQL and SQLite confirmation cards show an extra exact comparison. MongoDB uses binary comparison for string `_id` values. Check the original record if a similar key fails to match.
+
+For MySQL, PostgreSQL and SQLite, allow both table descriptions and row reads, and include the complete primary key in the result. For MongoDB, keep the original typed identifier. ClickHouse sorting keys do not support positional edits. For supported Gmail accounts, open the original message before replying. Keep its subject and reply address, then check the thread, sender, recipient and text in the confirmation card. If the original thread cannot be verified, the reply is blocked.
+
 For a service published by your Hub administrator, try “Connect Inventory #east” or select its card in Connectors. Review the environment, account and tools. Sign in through the browser or enter a personal key in the secure card when prompted. Keep secrets out of chat. Team accounts require an explicit choice. If the service cannot verify identity, the desktop asks before continuing. These connections support read-only queries in ordinary chats. Use different tags for different accounts.
 
 If a managed browser session expires during a read and automatic renewal fails, a compatible Hub may prompt you to **Sign in again to continue**. Use the original account. After verification, the desktop saves the renewed access and retries only the interrupted read once. Cancel or a timeout stops that retry. The desktop never replays the whole task or a write.
 
 If the policy changes or the Hub cannot verify the original account during setup, the desktop offers to create a separate connection. The original stays intact. You can edit the suggested tags before enabling the new connection.
 
-After connecting or selecting a database, try “Show the first 10 rows of orders” in the same chat. The desktop remembers a fingerprint of your selection on this device and checks the connection again each turn. Older chats and changed connections may prompt you to choose a database. You can switch by naming a provider and tag.
+After selecting a database, try “Show the first 10 rows of orders” in the same chat. Older chats and changed connections may prompt you to choose a database. For MySQL, PostgreSQL, SQLite and ClickHouse, check the SQL preview before confirming a change. Verify the table, values and any `WHERE` clause. The connector executes the original structured operation with its approved arguments.
 
 For PostgreSQL, MySQL, SQLite and ClickHouse, choose **Restrict reads** to limit the list of readable tables and views. Choosing a table to test does not set this limit.
 
@@ -62,11 +86,13 @@ A managed read can use only reviewed tools on the selected account. For a suppor
 
 Database access starts read-only. In **Manage connection → Advanced settings**, enable writes and enter comma-separated targets separately for insert-only, record changes and structural changes. Include the intended name before creating a table. The database account needs the corresponding privileges. Explicit tool lists must include `database_change` for the new operations. Existing insert grants do not expand automatically.
 
+Each database write, including an insert on an older connection, requires confirmation in an interactive chat. Background tasks and plugin grants without a confirmation step retain their permitted reads. To insert a record, select the connection in chat and review the proposed change. Upgrade the Hub and Runner together to enforce this rule at both boundaries.
+
 For example, allow `orders` for both records and structure on a test connection. Ask “Use MySQL #test to create orders with an integer primary key id and a text column title.” Confirm it, then request inserts, queries, updates or deletes in separate turns. Updates and deletes require the full primary key on MySQL, PostgreSQL and SQLite. Reads support equality filters and column selection. Structural actions include creating and dropping tables and adding or dropping columns. ClickHouse changes support MergeTree and ReplicatedMergeTree. The full sorting key is checked but is not unique. Concurrent inserts can cause multiple rows to match. MongoDB supports documents, collections and single-field indexes. Elasticsearch supports documents, indices and adding fields. Redis supports strings under approved key prefixes. Check cascades and backups before deleting data.
 
 The Hub encrypts connection settings at rest. The model can see connection names, tags and business query results. Only the selected local connector setup can prefill a masked password from a database paste. The macOS source launcher also restricts execution processes from accessing private paths such as the local service keys. Other operating systems and third-party CLI credential stores depend on their own access controls.
 
-These prompts apply to recognized requests in ordinary desktop chat. Explicit plugins, scheduled tasks, background agents and older Hubs keep their existing behavior. Set `SODUWORK_CHAT_CONNECTOR_WRITES=0` to limit managed requests to reads. Set `SODUWORK_CHAT_CONNECTOR_READS=0` to return to the previous desktop workflow, including its previous authorization behavior. These switches do not revoke an existing connection. The [Linear read-only pilot](../hub-backend/CONNECTOR_OAUTH.en.md) requires separate Hub configuration.
+These prompts apply to recognized requests in ordinary desktop chat. Explicit plugins and tasks have separate permission checks. Upgrade the Hub, Runner, desktop and bundled providers together for versioned selection and result references. Set `SODUWORK_CHAT_CONNECTOR_WRITES=0` to limit managed requests to reads. Set `SODUWORK_CHAT_CONNECTOR_READS=0` to disable interactive connector routing. This does not restore automatic directory-wide grants. These switches do not revoke an existing connection. The [Linear read-only pilot](../hub-backend/CONNECTOR_OAUTH.en.md) requires separate Hub configuration.
 
 ## Before your first message
 
@@ -245,7 +271,9 @@ Business alerts use one presentation: a bubble when the desktop pet is enabled a
 
 On Windows, Linux and macOS, the pet and shortcut dock stay on the primary display and can be dragged within its work area, clear of the Dock, menu bar and taskbar. On first display, the pet sits at the bottom-right with a 24 px margin from the right and bottom edges; the shortcut dock sits at the right edge, vertically centered. Valid saved positions on the primary display are restored. Legacy positions on another display and out-of-bounds positions fall back inside the primary work area. Display and resolution changes keep both widgets within that area; automatic position corrections preserve unrelated preferences.
 
-A visible speech bubble follows the pet and fits within the primary display's work area. Ordinary workspace focus keeps desktop widgets above the workspace without activating the overlay. The pet body, visible ring controls, and the visible shortcut dock's grip and navigation buttons remain interactive above ordinary workspace windows. Transparent gaps, passive bubbles and drawing padding pass input through to the workspace. Maximized and fullscreen workspaces continue to hide the desktop overlay.
+Enable the desktop companion in General settings to keep it on top, including when SoduWork or another application is full screen. Maximizing SoduWork or entering full screen hides the shortcut dock. Restoring the workspace brings the dock back if enabled.
+
+A visible speech bubble follows the pet within the primary display's work area. The overlay stays above ordinary workspaces without taking focus. The pet body, visible ring controls, and the shortcut dock's grip and navigation buttons remain interactive. Transparent gaps, passive bubbles and drawing padding pass input through to the workspace.
 
 Colleague message delivery/read receipts retain the original attachment list for the sender. Opening an attachment resolves its current authorized metadata for the signed-in sender or recipient. Supported text, bitmap and PDF files sent with a generic binary content type use the existing restricted native preview; text remains literal, and executable formats are not added to the system-open allowlist. Receiving or opening a file does not automatically save it to the library.
 

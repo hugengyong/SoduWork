@@ -55,6 +55,9 @@
   function configuration(value, setup = false) {
     if (typeof value !== 'string' || !value) return false;
     if (databaseUri.test(value) || postgresEnv.test(value)) return true;
+    // A pasted endpoint assignment stays local even before a creator is selected.
+    // Limit this to literal fields so ordinary documentation links remain usable.
+    if (/(?:^|[\s{,，;；、])["']?(?:(?:[a-z0-9]+_)*(?:host(?:name)?|ip)|主机(?:名|地址)?|服务器地址)["']?[ \t]*[:=：][ \t]*["']?[\p{L}\d_[]/iu.test(value)) return true;
     if (!setup && !/^\s*(?:(?:请|麻烦)?(?:帮我|给我|为我|我想|我要)?再?(?:连接|接入|连上|配置|(?:新增|添加|创建|新建).{0,32}连接器)|connect\b)/i.test(value)) return false;
     return privateDocument(value) || /\b[a-z][\w.+-]{0,63}:\/\/|\b(?:\d{1,3}\.){3}\d{1,3}\b|[\w.-]{1,253}:\d{2,5}\b|[\w.+-]{1,128}@[\w.-]{1,253}\.[a-z]+/i.test(value) ||
       /(?:主机(?:名|地址)?|服务器地址|地址|端口号?|用户名?|账号|帐号|库名|数据库(?:名(?:称)?)?|租户|域名|\b(?:host(?:name)?|ip|port|user(?:name)?|account|login|dbname|database|db|endpoint|client[_ -]?id|url))["']?(?:\s*[：:=]\s*["']?[\p{L}\d_.@/-]|(?:\s*[为是]\s*|[ \t]+)["']?[\w.@/-])/iu.test(value) ||
@@ -100,7 +103,7 @@
       // The composer must keep even placeholder-like passwords local. In
       // documents, preserve explicit redaction syntax for public examples.
       const password = passwordField.test(match[0]);
-      if (ordinary && password && (setup || field)) return true;
+      if (ordinary && password && (setup || field || configuration(value, true))) return true;
       if (placeholderLabel(prose, match, html)) continue;
       const token = match[1];
       if (setup && password && !token.startsWith('$')) return true;

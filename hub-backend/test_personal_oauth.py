@@ -66,7 +66,7 @@ class PersonalOAuth(ResourceFixture):
 
     async def instance(self, connector=None):
         preview = await self.post("discover", self.inputs)
-        self.assertEqual(preview["mode"], "metadata")
+        self.assertEqual(preview["mode"], "registered" if self.inputs.get("clientId") else "metadata")
         started = await self.begin_self(preview)
         status = await self.callback(started)
         self.assertEqual(status["state"], "connected")
@@ -176,6 +176,93 @@ class PersonalOAuth(ResourceFixture):
         status = await self.callback(await self.begin_self(preview))
         self.assertEqual(status["state"], "connected")
 
+    async def test_new_account_reuses_only_the_exact_live_public_registration(self):
+        self.server["client_id_metadata_document_supported"] = False
+        self.inputs["clientId"] = "personal-public-client"
+        await self.connect(self.connector)
+        self.inputs.pop("clientId")
+        self.challenge = 'Bearer scope="items.read"'
+        preview = await self.post("discover", self.inputs)
+        self.assertEqual((preview["mode"], preview["clientId"]), ("registered", "personal-public-client"))
+        self.assertEqual(preview["scopes"], ["items.read"])
+        self.assertEqual((await self.post("discover", self.inputs, "bob"))["mode"], "client")
+        self.assertEqual((await self.post("discover", {**self.inputs, "header": "X-Other"}))["mode"], "client")
+        self.assertEqual((await self.post("discover", {**self.inputs, "clientId": "explicit"}))["clientId"], "explicit")
+        self.server["token_endpoint"] += "/changed"
+        self.assertEqual((await self.post("discover", self.inputs))["mode"], "client")
+        self.server["token_endpoint"] = self.issuer["tokenUrl"]
+        self.connector = "2" * 32
+        self.provider = personal_oauth.PREFIX + self.connector
+        # A public registration never supplies the original account's gateway credential.
+        await self.post("start", {"connectorId": self.connector, "provider": self.provider,
+                        "server": {"personal": self.inputs, "revision": preview["revision"]}}, expected=400)
+        fresh = await self.begin_self(preview)
+        await self.post("cancel/" + fresh["attemptId"], {})
+        reply = await self.req("PUT", "/mcp-servers", "alice", json={"servers": [], "enabledCompany": []})
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual((await self.post("discover", self.inputs))["mode"], "client")
+        await self.begin_self(preview, 400)
+
+    async def test_matching_public_id_must_be_unique_and_still_use_the_original_callback(self):
+        self.server["client_id_metadata_document_supported"] = False
+        request = personal_oauth.Request(**self.inputs)
+        _, pins = await personal_oauth._resolve(request.model_copy(update={"clientId": "client-a"}))
+        app = pins["application"]
+        for registrations, expected in (
+            ([app, app], "registered"),
+            ([app, {**app, "clientId": "client-b"}], "client"),
+            ([{**app, "redirectUri": app["redirectUri"] + "/old"}], "client"),
+            ([{**app, "protected": False}], "client"),
+        ):
+            preview, _ = await personal_oauth._resolve(request, registrations)
+            self.assertEqual(preview["mode"], expected)
+        self.protected["authorization_servers"].append("https://other.example")
+        preview, _ = await personal_oauth._resolve(request, [app])
+        self.assertEqual(preview["mode"], "issuer")
+        self.assertEqual(preview["issuers"], self.protected["authorization_servers"])
+        self.assertNotIn("issuerSource", preview)
+
+    async def test_saved_issuer_without_resource_metadata_requires_selection_and_exact_url(self):
+        self.protected = None
+        self.inputs["issuer"] = self.server["issuer"]
+        await self.connect(self.connector)
+        self.inputs.pop("issuer")
+        preview = await self.post("discover", self.inputs)
+        self.assertEqual(preview["mode"], "issuer")
+        self.assertEqual(preview["issuerSource"], "saved")
+        self.assertEqual(preview["issuers"], [self.server["issuer"]])
+        for request in ({**self.inputs, "url": self.item["url"] + "/other"}, {**self.inputs, "header": ""}):
+            self.assertEqual((await self.post("discover", request))["issuers"], [])
+        self.assertEqual((await self.post("discover", self.inputs, "bob"))["issuers"], [])
+
+    async def test_unqualified_metadata_never_preselects_multiple_permissions_for_a_new_account(self):
+        self.protected["scopes_supported"] = ["items.read", "items.write", "admin"]
+        selected = {**self.inputs, "scopes": ["items.read"]}
+        original = await self.post("discover", selected)
+        self.assertEqual(original["scopes"], selected["scopes"])
+        preview = await self.post("discover", self.inputs)
+        self.assertEqual(preview["mode"], "scope")
+        self.assertEqual(preview["scopeOptions"], self.protected["scopes_supported"])
+        self.assertNotIn("revision", preview)
+        await self.begin_self(original, 400)
+        self.challenge = 'Bearer scope="openid items.read"'
+        preview = await self.post("discover", self.inputs)
+        self.assertEqual(preview["scopes"], ["openid", "items.read"])
+        await self.post("discover", selected, expected=400)
+
+    async def test_bearer_hints_are_not_taken_from_other_schemes_or_ambiguous_challenges(self):
+        self.challenge = 'Basic realm="intranet, scope=wrong", scope="basic", Bearer scope="items.read"'
+        preview = await self.post("discover", self.inputs)
+        self.assertEqual(preview["scopes"], ["items.read"])
+        self.challenge = 'Digest realm="a,b", resource_metadata="https://other.example/wrong", scope="wrong"'
+        self.assertEqual((await self.post("discover", self.inputs))["scopes"], ["openid"])
+        self.challenge = 'bEaReR scope=items.read, Basic realm="intranet"'
+        self.assertEqual((await self.post("discover", self.inputs))["scopes"], ["items.read"])
+        for header in ('Bearer scope="one", scope="two"', 'Bearer scope="one", Bearer scope="two"',
+                       'Bearer scope="unterminated', 'Bearer scope="read", realm="' + 'a' * 4096 + '"'):
+            self.challenge = header
+            await self.post("discover", self.inputs, expected=400)
+
     async def test_challenge_and_policy_boundaries(self):
         self.challenge = 'Bearer resource_metadata="https://resource.example/private-metadata", scope="items.read"'
         preview = await self.post("discover", self.inputs)
@@ -257,6 +344,22 @@ class PersonalOAuth(ResourceFixture):
         self.assertEqual(status["previousConnectionId"], ref)
         probe = await self.req("POST", "/mcp-servers/probe", "alice", json={**original, "oauth": status["oauth"]})
         self.assertEqual(probe.json()["connectionState"], "verified", probe.text)
+
+    async def test_oidc_refresh_does_not_coerce_a_numeric_subject_to_the_bound_string(self):
+        from app.services.managed_grants import ReauthorizationRequired
+
+        self.account = "42"
+        claims = await self.connect(self.connector)
+        self.exchange.reset_mock()
+        self.account = 42
+        with patch.object(oauth, "now", return_value=oauth.now() + 2000):
+            for _ in range(2):
+                with self.assertRaises(ReauthorizationRequired):
+                    await self.call(claims, self.connector, page=1)
+        self.invoked.assert_not_called()
+        self.exchange.assert_awaited_once()
+        self.assertEqual(self.exchange.await_args.args[2]["grant_type"], "refresh_token")
+        self.assertEqual(protocol.identity_value({"id": 42}, ["id"], []), "42")
 
 
 class PublicTransportTests(ResourceFixture):

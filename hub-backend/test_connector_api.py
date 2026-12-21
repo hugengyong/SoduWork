@@ -1,6 +1,7 @@
 """Validate real compilers and an isolated Hub API without provider connections."""
 import os
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+import asyncio
 import copy
 import json
 import unittest
@@ -63,15 +64,27 @@ class DefinitionTests(unittest.TestCase):
         with patch.object(registry,"get_settings",return_value=cfg):
             app=api.application(row);self.assertEqual(app["scopes"],["read"])
             row["env"]["ALLOW_WRITES"]="true"
-            self.assertEqual(api.application(row)["scopes"],["read","write"])
+            prior = api.application(row)
+            self.assertEqual(prior["scopes"], ["read", "write"])
             with self.assertRaises(ValueError):api.validate({"apiApplication":app},row)
             row["enabledTools"]=["getHealth"]
-            self.assertEqual(api.application(row)["scopes"],["read"])
+            narrowed = api.validate({"apiApplication": prior, "grantedScopes": prior["scopes"]}, row)
+            self.assertEqual(narrowed["scopes"], ["read"])
     def test_oauth_tokens_short_lifetime_and_explicit_type(self):
         app={"scopes":["read"]};value={"access_token":"short-token","token_type":"Bearer","expires_in":5,"scope":"read"}
         self.assertGreater(api.tokens(value,app)["expiresAt"],oauth.now())
         for bad in [{**value,"token_type":""},{**value,"token_type":"MAC"},{**value,"access_token":"header\r\ninjection"},{**value,"access_token":"a b"},{**value,"expires_in":True},{**value,"expires_in":0}]:
             with self.assertRaises(ValueError):api.tokens(bad,app)
+
+    def test_api_scope_may_be_omitted_but_must_match_when_returned(self):
+        app = {"scopes": ["read", "profile"]}
+        value = {"access_token": "short-token", "token_type": "Bearer", "expires_in": 5}
+        self.assertEqual(api.tokens(value, app)["grantedScopes"], app["scopes"])
+        self.assertCountEqual(api.tokens({**value, "scope": "profile read"}, app)["grantedScopes"], app["scopes"])
+        for scope in ("", "  ", None, [], "read", "profile read write"):
+            with self.subTest(scope=scope), self.assertRaises(oauth.AuthorizationExpired):
+                api.tokens({**value, "scope": scope}, app)
+
     def test_metadata_and_probe(self):
         for value in ["169.254.169.254","100.100.100.200","::ffff:169.254.169.254","0.0.0.0","::","224.0.0.1"]:
             self.assertFalse(api.allowed_address(value,True))
@@ -182,6 +195,30 @@ class APIIntegration(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):await oauth.validate_binding(session,alice,bad)
         await self.req("POST","/mcp-servers/oauth/cancel/"+begun["attemptId"],who="alice")
         saved=await self.req("POST","/mcp-servers/upsert",who="alice",json={"server":server});self.assertEqual(saved.status_code,400,saved.text)
+    async def test_concurrent_refresh_preserves_a_single_rotated_short_lived_grant(self):
+        _, server = await self.connect()
+
+        async def resolve():
+            async with self.sessions() as session:
+                alice = await session.get(models.Client, "device-alice")
+                result = await oauth.resolve(session, alice, server)
+                return result["env"]["AUTH_LOGIN_ACCESS_TOKEN"]
+
+        first = {"access_token": "short-access", "token_type": "Bearer", "expires_in": 20,
+                 "refresh_token": "rotated-refresh"}
+        clock = oauth.now() + 3601
+        with patch.object(api, "exchange", AsyncMock(return_value=first)) as exchange, \
+                patch.object(oauth, "now", return_value=clock) as now:
+            results = await asyncio.gather(resolve(), resolve(), return_exceptions=True)
+            self.assertEqual(results, ["short-access", "short-access"])
+            self.assertEqual(await resolve(), "short-access")
+            exchange.assert_awaited_once()
+            now.return_value = clock + 11
+            exchange.return_value = {**first, "access_token": "next-access"}
+            self.assertEqual(await resolve(), "next-access")
+            self.assertEqual(exchange.await_count, 2)
+            self.assertEqual(exchange.await_args.args[1]["refresh_token"], "rotated-refresh")
+
     async def test_no_refresh_expires_to_reconnect(self):
         _,server=await self.connect(refresh=False)
         async with self.sessions() as session:
@@ -199,6 +236,37 @@ class APIIntegration(unittest.IsolatedAsyncioTestCase):
             alice=await session.get(models.Client,"device-alice")
             with self.assertRaises(oauth.AuthorizationExpired):await oauth.resolve(session,alice,server)
         async with self.sessions() as session:self.assertEqual(oauth.unpack(await oauth.row_for(session,"token",server["oauth"]["connectionId"]))["state"],"needs_auth")
+
+    async def test_refresh_with_extra_scope_requires_reauthorization_without_retry(self):
+        _, server = await self.connect()
+        rotated = {"access_token": "new-access", "token_type": "Bearer", "expires_in": 3600,
+                   "refresh_token": "new-refresh", "scope": "read write"}
+        with patch.object(oauth, "now", return_value=oauth.now() + 3601), \
+                patch.object(api, "exchange", return_value=rotated) as exchange:
+            for _ in range(2):
+                async with self.sessions() as session:
+                    alice = await session.get(models.Client, "device-alice")
+                    with self.assertRaises(oauth.AuthorizationExpired):
+                        await oauth.resolve(session, alice, server)
+            exchange.assert_awaited_once()
+        async with self.sessions() as session:
+            record = oauth.unpack(await oauth.row_for(session, "token", server["oauth"]["connectionId"]))
+            self.assertEqual((record["state"], record["accessToken"], record["refreshToken"]), ("needs_auth", "", ""))
+
+    async def test_previously_saved_broader_grant_cannot_be_dispatched(self):
+        _, server = await self.connect()
+        saved = await self.req("POST", "/mcp-servers/upsert", who="alice", json={"server": server})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        async with self.sessions() as session:
+            row = await oauth.row_for(session, "token", server["oauth"]["connectionId"])
+            record = oauth.unpack(row)
+            record["grantedScopes"].append("write")
+            await oauth.replace(session, row, record)
+            await session.commit()
+        async with self.sessions() as session:
+            alice = await session.get(models.Client, "device-alice")
+            with self.assertRaises(oauth.AuthorizationExpired):
+                await mcp_servers.runtime_for_dispatch(session, [server["name"]], client=alice, materialize=False)
 
 class OAuthTransport(unittest.IsolatedAsyncioTestCase):
     async def test_actual_token_endpoint_basic_post_pkce_errors_and_bounds(self):
@@ -228,6 +296,9 @@ class OAuthTransport(unittest.IsolatedAsyncioTestCase):
                 await api.exchange(app,{"grant_type":"refresh_token","refresh_token":"fixture-refresh"})
                 self.assertEqual(requests[-1][1]["client_secret"],["secret+value"])
                 for status,body,error in [(400,{"error":"invalid_grant","error_description":"private-secret"},oauth.AuthorizationExpired),
+                        (400,{"error":"invalid_client"},oauth.AuthorizationUnavailable),
+                        (401,{"error":"invalid_client"},oauth.AuthorizationUnavailable),
+                        (403,{"error":"access_denied"},oauth.AuthorizationUnavailable),
                         (503,{},oauth.AuthorizationUnavailable),(302,{},oauth.AuthorizationUnavailable),
                         (200,[],oauth.AuthorizationUnavailable),(200,{"large":"x"*70000},oauth.AuthorizationUnavailable)]:
                     response.update(status=status,body=body)

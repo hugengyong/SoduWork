@@ -147,6 +147,7 @@ app.whenReady().then(async () => {
   })]);
   assert.equal(await dialog.webContents.executeJavaScript('document.activeElement.id'), 'consentCancel');
   assert.equal(await dialog.webContents.executeJavaScript('document.querySelector("#consentAllow").disabled'), true);
+  assert.equal(await dialog.webContents.executeJavaScript('document.querySelector("#consentAcknowledged").checked'), false);
   const backdrop = parent.contentView.children.at(-1);
   assert.ok(backdrop instanceof electron.View && !backdrop.webContents);
   const surface = parent.contentView.getBounds();

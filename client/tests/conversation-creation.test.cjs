@@ -208,6 +208,10 @@ test('a private database paste projects only the provider and explicit header ta
       '连接「PostgreSQL」', 'test#only'],
     ['mongodb', 'mongodb+srv://fixture_user:test%2Fonly@db.invalid/fixture_db?authSource=admin',
       '连接「MongoDB」', 'test/only'],
+    ['mongodb', '连接「MongoDB」\nfixture_user:fixture-pass@192.0.2.17:27017/fixture_db',
+      '连接「MongoDB」', 'fixture-pass'],
+    ['mongodb', '连接「MongoDB」 fixture_user:fixture-pass@db.invalid:27017/fixture_db?authSource=admin',
+      '连接「MongoDB」', 'fixture-pass'],
     ['redis', 'redis://:test%26only@db.invalid:6379/0', '连接「Redis」', 'test&only'],
     ['postgres', '连接「PostgreSQL」\nfixture_user:fixture-pass@db.invalid:5432',
       '连接「PostgreSQL」', 'fixture-pass'],
@@ -240,6 +244,104 @@ test('a private database paste projects only the provider and explicit header ta
     assert.equal(input.takePassword(plan, input.values, setup.auth.password), undefined);
     assert.equal(f.api.takeSubmission(state, turn), undefined);
   }
+});
+
+test('MongoDB pastes keep the authentication database independent of the target database', () => {
+  const f = databaseFixture();
+  const parser = f.window.SoduWorkDatabaseInput;
+  const setup = f.window.SoduWorkConnectorConfig.setup({ key: 'connector-mongodb' });
+  const raw = 'reader:fixture-pass@192.0.2.17:27017/store';
+  for (const [paste, expected] of [
+    [raw, undefined], [raw + '?authSource=admin', 'admin'], [raw + '\nauthSource: accounts', 'accounts'],
+    ['authSource: accounts\n' + raw, 'accounts'], [raw.replace('reader:', 'admin:'), undefined],
+    ['mongodb://' + raw, 'store'], ['mongodb://' + raw + '?authsource=admin', 'admin'],
+    ['mongodb+srv://reader:fixture-pass@db.invalid/store', 'store'],
+    ['mongodb+srv://reader:fixture-pass@db.invalid/store?authSource=accounts', 'accounts'],
+  ]) {
+    const input = parser.privatePaste(paste, 'connector-mongodb');
+    assert.equal(input.values.MONGO_DATABASE, 'store');
+    assert.equal(input.values.MONGO_AUTH_DB, expected);
+    assert.equal(input.values.MONGO_SRV, String(paste.startsWith('mongodb+srv://')));
+    const plan = { database: 'mongodb', setup };
+    assert.equal(input.takePassword(plan, { ...input.values, MONGO_AUTH_DB: 'other' }, 'MONGO_PASSWORD'), undefined);
+    assert.equal(input.takePassword(plan, input.values, 'MONGO_PASSWORD'), 'fixture-pass');
+  }
+  for (const direct of [raw, 'user:fixture-pass@db.invalid']) {
+    assert.equal(parser.read(direct, 'connector-mongodb'), undefined);
+    assert.equal(parser.deferred(direct), undefined);
+  }
+  const compact = parser.privatePaste(raw, 'connector-mongodb');
+  const plan = { database: 'mongodb', setup, fields: [{ key: setup.authDb, default: 'accounts' }] };
+  assert.equal(compact.takePassword(plan, { ...compact.values, MONGO_AUTH_DB: 'other' }, 'MONGO_PASSWORD'), undefined);
+  assert.equal(compact.takePassword(plan, { ...compact.values, MONGO_AUTH_DB: 'accounts' }, 'MONGO_PASSWORD'), 'fixture-pass');
+  assert.equal(parser.read('mongodb://reader@db.invalid/store').values.MONGO_AUTH_DB, 'store');
+  assert.equal(parser.read('mongodb://reader@db.invalid/store authSource=admin').values.MONGO_AUTH_DB, 'admin');
+  assert.equal(parser.read('mongodb://db.invalid/store').values.MONGO_AUTH_DB, undefined);
+  assert.equal(parser.read('mongodb://reader@db.invalid database=store').values.MONGO_AUTH_DB, undefined);
+  assert.equal(parser.privatePaste('reader:fixture-pass@db.invalid:27017', 'connector-mongodb').values.MONGO_AUTH_DB, undefined);
+  assert.equal(parser.privatePaste(raw + '?authSource=admin', 'connector-mysql'), undefined);
+  assert.equal(parser.privatePaste('mongodb://' + raw + '?authSource=a&authSource=b', 'connector-mongodb'), undefined);
+  assert.equal(parser.privatePaste(raw + '?authSource=admin&tls=false', 'connector-mongodb'), undefined);
+});
+
+test('MongoDB recognizes reordered labeled settings without exposing them in chat or tags', async () => {
+  for (const [source, authDb] of [
+    ['连接「MongoDB」 #QA\n端口：27017\n用户：fixture_user\n库名：fixture_db\nIP：192.0.2.17\n密码：p@ss#hidden'],
+    ['连接 MongoDB，密码：p@ss#hidden，IP：192.0.2.17、库名：fixture_db；用户名：fixture_user，端口：27017'],
+    ['Connect to MongoDB database=fixture_db password=p@ss#hidden user=fixture_user port=27017 ip=192.0.2.17'],
+    ['连接 MongoDB\nusername: fixture_user, authSource: accounts, pwd: p@ss#hidden; host: 192.0.2.17:27017, db: fixture_db', 'accounts'],
+  ]) {
+    const f = databaseFixture();
+    f.api.start(f.ctx, 'connector');
+    assert.equal(credentials.sensitiveSubmission(source), true);
+    const state = f.api.prepare(f.ctx, source, []);
+    assert.equal(state?.kind, 'connector');
+    const text = f.api.submission(state, source);
+    assert.equal(text, '连接「MongoDB」' + (source.includes('#QA') ? ' #QA' : ''));
+    const plugin = await f.api.resolve(f.ctx, state, text, []);
+    assert.doesNotMatch(JSON.stringify([state, text, plugin, ...f.cache.values(), f.notices]), /fixture_|192\.0\.2|27017|hidden|accounts/);
+    f.api.bindSubmission(state, 'paste', 1);
+    const { input } = f.api.takeSubmission(state, { text, submissionId: 'paste' });
+    assert.deepEqual({ ...input.values }, {
+      MONGO_HOST: '192.0.2.17', MONGO_PORT: '27017', MONGO_USER: 'fixture_user', MONGO_DATABASE: 'fixture_db',
+      MONGO_SRV: 'false', ...(authDb ? { MONGO_AUTH_DB: authDb } : {}),
+    });
+    assert.doesNotMatch(JSON.stringify(input), /hidden/);
+    const setup = f.window.SoduWorkConnectorConfig.setup({ key: 'connector-mongodb' });
+    const plan = { database: 'mongodb', setup };
+    assert.equal(input.takePassword(plan, input.values, setup.auth.password), 'p@ss#hidden');
+    assert.equal(input.takePassword(plan, input.values, setup.auth.password), undefined);
+  }
+});
+
+test('a short password in reordered MongoDB settings stays private without the command prefix', () => {
+  const f = databaseFixture();
+  const raw = '用户=fixture_user IP=192.0.2.17 端口=27017 密码: #a 库名=fixture_db';
+  assert.equal(credentials.sensitiveSubmission(raw), true);
+  assert.equal(f.window.SoduWorkDatabaseInput.deferred(raw), undefined);
+  assert.equal(f.api.submission(undefined, raw), false);
+  f.api.start(f.ctx, 'connector', { templateKey: 'connector-mongodb' });
+  const state = f.api.prepare(f.ctx, raw, []);
+  assert.equal(f.api.submission(state, raw), '连接「MongoDB」');
+  assert.doesNotMatch(JSON.stringify([state, ...f.cache.values()]), /#a|fixture_|192\.0\.2/);
+});
+
+test('ambiguous MongoDB pastes cannot route a password to a different destination or plain chat', () => {
+  const f = databaseFixture();
+  f.api.start(f.ctx, 'connector');
+  const fields = '用户=fixture_user 密码=fixture-pass IP=192.0.2.17 端口=27017 库名=fixture_db';
+  const compact = 'reader:fixture-pass@192.0.2.17:27017/store';
+  for (const conflicting of [
+    ...['host=other.invalid', 'port=1234', 'user=other', 'db=other', 'pwd=other', 'token=other',
+      'authSource=accounts 认证数据库=other', 'unknown=other'].map(item => fields + ' ' + item),
+    fields + '\n' + compact, compact + '?authSource=accounts\nauthSource=other',
+    compact + ',other:another@db.invalid:27017/other', compact + '\n' + compact,
+  ]) {
+    const raw = '连接 MongoDB\n' + conflicting;
+    assert.equal(f.api.prepare(f.ctx, raw, []), false);
+    assert.equal(f.api.submission(f.api.current(f.ctx), raw), false);
+  }
+  assert.doesNotMatch(JSON.stringify([f.notices, ...f.cache.values()]), /fixture|192\.0\.2|other|accounts/);
 });
 
 test('a password cannot follow another account, destination, provider or generated draft', () => {
@@ -307,6 +409,13 @@ test('ambiguous password fields cannot become message text, public tags or persi
     assert.equal(check(['local:mcp-studio'], {}, address, {})?.ok, false);
   }
   drafts._rememberConversationText('ordinary', 'ordinary draft');
+  for (const text of ['host=db.invalid port=5432 user=fixture', '用户=fixture IP=192.0.2.17 端口=27017',
+    'MONGO_HOST=db.invalid\nMONGO_USER=fixture', '{"host":"db.invalid","port":5432}']) {
+    assert.equal(f.api.submission(undefined, text), false);
+    drafts._rememberConversationText('live', text);
+    drafts._flushConversationDrafts();
+    assert.deepEqual(JSON.parse(storage.get('drafts')).map(row => row.key), ['ordinary']);
+  }
   f.api.start(f.ctx, 'connector');
   for (const raw of [
     '连接 PostgreSQL\nfixture_user:privateFragment@[2001:db8::1]:5432',

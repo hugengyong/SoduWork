@@ -301,9 +301,12 @@ async function startService(app, identity, scope, value, safeStorage, identityOf
   active.addEventListener('abort', stop, { once: true });
   let result;
   try {
-    try { boundPort = await listen(proxy, value.port || 0); }
+    const preferredPort = Number.isInteger(value.port) ? value.port : 0;
+    try { boundPort = await listen(proxy, preferredPort); }
     catch (error) {
-      if (error.code !== 'EADDRINUSE') throw error;
+      // Windows can reserve a previously usable port between launches (EACCES).
+      if (!preferredPort || !['EADDRINUSE', 'EACCES'].includes(error.code)) throw error;
+      await guard();
       boundPort = await listen(proxy);
     }
     let ready = false;

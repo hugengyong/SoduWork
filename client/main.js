@@ -444,7 +444,9 @@ function openDeskWindow(payload, sourceWin) {
   if (panel === 'workspace') {
     const syncOverlayToWorkspaceState = () => {
       if (win.isDestroyed()) return;
-      try { _desktopOverlay.setWorkspaceMaximized(win.isMaximized() || win.isFullScreen()); }
+      try {
+        _desktopOverlay.setWorkspaceMaximized(!win.isMinimized() && (win.isMaximized() || win.isFullScreen()));
+      }
       catch (e) { console.error('[desk] 同步桌宠显隐失败', e); }
     };
     for (const evt of ['maximize', 'unmaximize', 'minimize', 'restore', 'enter-full-screen', 'leave-full-screen']) {
@@ -503,7 +505,7 @@ function openDeskWindow(payload, sourceWin) {
   win.on('closed', () => {
     if (revealTimer) clearTimeout(revealTimer);
     if (_workWindows.get(windowKey) === win) _workWindows.delete(windowKey);
-    /* Restore the pet and dock when closing a workspace that hid them while maximized. */
+    /* Release workspace-only dock suppression when the workspace closes. */
     if (panel === 'workspace') {
       try { _desktopOverlay.setWorkspaceMaximized(false); } catch (_e) { /* Application shutdown is in progress. */ }
     }

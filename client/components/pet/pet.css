@@ -3,6 +3,9 @@
  * pseudo-elements.
  */
 
+/* Only the dock yields to a maximized or full-screen workspace. */
+html[data-dock-covered] :is(#edgeDock, #dockMore, #dockSkin) { display: none !important; }
+
 /* --- Pet body --- */
 
 .pet{
@@ -203,6 +206,7 @@
  * theme/cursor.css applies the drag cursor through body.is-grabbing so it persists outside
  * the pet.
  */
+.pet.dragging{will-change:translate}
 .pet.dragging .pet-svg{transform:scale(1.08)}
 .pet.dragging .pet-ring{opacity:0!important}
 .pet.dragging .pet-shadow::after{

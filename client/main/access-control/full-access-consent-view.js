@@ -5,6 +5,10 @@
   const close = document.getElementById('consentClose');
   const allow = document.getElementById('consentAllow');
   const checkbox = document.getElementById('consentAcknowledged');
+  // Full access is an explicit consent step. Never restore or infer the
+  // acknowledgement when a confirmation surface is opened.
+  checkbox.checked = false;
+  allow.disabled = true;
   const appearanceKeys = ['--bg-0','--bg-1','--bg-2','--bg-3','--ink','--ink-2','--ink-3','--ink-4',
     '--line','--line-2','--line-3','--accent','--accent-hover','--accent-soft','--accent-soft-2','--font-ui','--font-display','--font-scale'];
   let data, finished = false, newestTheme;

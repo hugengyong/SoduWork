@@ -5,16 +5,18 @@
     const schemes=Object.values(value.apiDefinition?.securitySchemes||{}).filter(s=>s.flow==='authorizationCode');
     const generic=schemes.length===1;
     const providerId=generic?'api':String(template?.key||value.templateKey||'').replace(/^connector-/,'');
-    const pinned=['google-drive','linear'].includes(providerId)&&!!value.oauth;
-    const supported=generic||providerId==='linear'&&value.oauth?.provider==='linear'||['google-drive','onedrive','outlook','sharepoint','microsoft-teams'].includes(providerId);
+    const config=global.SoduWorkConnectorConfig;
+    const profile=generic?null:config.accountLogin(providerId);
+    const pinned=profile?.pinned&&!!value.oauth;
+    const supported=generic||!!profile&&(profile.family!=='linear'||value.oauth?.provider===providerId);
     let provider=generic?{available:true,label:value.apiDefinition.name,tokenField:schemes[0].tokenKey}:null,loading=supported && !!api.connectorOAuthProviders,attempt='',pending=false,manual=false;
     let binding=value.oauth||null,completedAttempt='';
     function releaseCompleted(){const id=completedAttempt;completedAttempt='';if(id)api.cancelConnectorOAuth(id).catch(()=>{});}
     function watchCompleted(){if(!completedAttempt)return;if(!current()){releaseCompleted();return;}setTimeout(watchCompleted,1000);}
-    if(!generic&&!binding&&value.env?.[providerId==='google-drive'?'GOOGLE_ACCESS_TOKEN':providerId==='linear'?'LINEAR_API_KEY':'MSFT_ACCESS_TOKEN'])manual=true;
+    if(!generic&&!binding&&value.env?.[profile?.tokenField])manual=true;
     const host=layer.querySelector('[data-connector-oauth]');
     const field=key=>layer.querySelector('[data-connector-field="'+key+'"]');
-    const tokenKey=()=>provider?.tokenField || (providerId==='google-drive'?'GOOGLE_ACCESS_TOKEN':providerId==='linear'?'LINEAR_API_KEY':'MSFT_ACCESS_TOKEN');
+    const tokenKey=()=>profile?.tokenField || provider?.tokenField;
     const enabled=()=>supported && !manual && !!provider?.available;
     function render() {
       if(!current()||!host||!supported)return;
@@ -39,7 +41,9 @@
       if(!pending)save.textContent=enabled()&&!binding?'登录并连接':value.id&&value.oauth?'保存并连接':'连接';
     }
     const ready=loading?api.connectorOAuthProviders().then(result=>{
-      if(!current())return;const meta=(result.providers||[]).find(p=>p.id===providerId)||null;provider=generic?{...meta,available:!!meta?.available,label:value.apiDefinition.name,tokenField:schemes[0].tokenKey}:meta;
+      if(!current())return;
+      const meta=generic?(result.providers||[]).find(p=>p.id===providerId):config.loginMetadata(result,providerId,api.hubBase?.());
+      provider=generic?{...meta,available:!!meta?.available,label:value.apiDefinition.name,tokenField:schemes[0].tokenKey}:meta;
     }).catch(()=>{provider={available:false,connectionState:'error',message:'暂时无法获取登录方式，请稍后重试或使用已有访问令牌'};})
       .finally(()=>{loading=false;render();}):Promise.resolve();
     if(loading||generic)render();
@@ -54,11 +58,11 @@
         attempt=started.attemptId;
         if(!current()){await cancel();return false;}
         const url=new URL(started.authorizationUrl);
-        if(providerId==='linear'&&!global.SoduWorkConnectorConfig.linearLogin(url,provider.redirectUri,attempt))throw Error('授权地址无效，请联系管理员');
+        if(!generic&&!config.accountLoginUrl(providerId,url,provider.redirectUri,attempt))throw Error('授权地址无效，请联系管理员');
         if(url.protocol!=='https:'&&!(generic&&url.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(url.hostname)))throw Error('授权地址无效，请联系管理员');
         const open=global.soduWorkAPI?.openExternal;
         if(!open)throw Error('当前客户端无法打开授权页面，请更新客户端');
-        await open(url.href);
+        if(await open(url.href)===false)throw Error('当前客户端无法打开授权页面，请更新客户端');
         const deadline=Date.now()+10*60*1000;
         while(current()&&Date.now()<deadline){
           const result=await api.connectorOAuthStatus(attempt);

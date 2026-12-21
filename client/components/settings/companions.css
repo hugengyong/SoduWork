@@ -1,4 +1,4 @@
-/* The existing settings shell owns the header, frame and desktop visibility switch. */
+/* The settings shell owns the header and frame. */
 #companionsPanel {
   display: none;
   flex-direction: column;
@@ -192,7 +192,6 @@
   background: var(--bg-0);
   box-shadow: 0 1px 4px color-mix(in srgb,var(--ink) 13%,transparent);
 }
-.companion-tabs { margin-inline-end: clamp(4px,1.1cqw,20px); }
 .companion-tabs button, .companion-follow button { padding: 5px 14px; white-space: nowrap; }
 .companion-behavior {
   display: grid;
@@ -361,7 +360,7 @@
   .companion-follow button { padding-inline: 6px; white-space: normal; }
 }
 @container companions (max-width: 720px) {
-  .companion-tabs { order: 2; flex-basis: 100%; margin: 0; }
+  .companion-tabs { flex-basis: 100%; }
   #companionsPanel .companion-option, .companion-master { padding-block: 15px; }
   .companion-delay { margin-bottom: 10px; }
 }

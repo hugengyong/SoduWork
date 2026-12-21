@@ -37,8 +37,6 @@
     throw error;
   }
   const errorMessage = error => safeErrors.get(error) || '';
-  const pinned = new Set(['google-drive', 'linear']);
-  const supported = new Set([...pinned, 'onedrive', 'outlook', 'sharepoint', 'microsoft-teams']);
   const sameList = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
   const allowed = (spec, key) => (!spec.enabledTools?.length || spec.enabledTools.includes(key)) && !spec.disabledTools?.includes(key);
   const changeScope = /^(DATA|SCHEMA)_WRITE_SCOPE$/;
@@ -328,7 +326,8 @@
     if (managed?.personal && !reconnectId && !selection?.discovery) {
       return { question: { kind: 'discover', loginOnly: true, target: managed.url,
         request: { url: managed.url, header: managed.credentialHeaders.find(name => name !== 'Authorization') || '',
-          issuer: managed.issuer, clientId: managed.registeredClient || '', scopes: managed.scopes,
+          // Let the Hub match the saved public client against today's discovery document.
+          issuer: managed.issuer, clientId: '', scopes: [],
           enabledTools: managed.tools, disabledTools: [] } } };
     }
     if (selection?.discovery) {
@@ -380,6 +379,8 @@
     const databaseInput = database && setup.parser ? global.SoduWorkDatabaseInput?.catalog(catalog.mcpTemplates) : undefined;
     // A reconnect can only replace a personal OAuth reference. Preserve
     // the original tool filters, tags and settings for the conditional update.
+    const login = global.SoduWorkConnectorConfig.accountLogin(provider);
+    const pinned = login?.pinned === true;
     let reconnect, independentTags;
     if (reconnectId !== undefined) {
       const found = (connections.personal || []).filter(item => item.id === reconnectId);
@@ -399,7 +400,7 @@
             independentTags = Object.freeze(global.SoduWorkConnectorTags.safe(prior.tags));
         }
         if (!independentTags && !matches(prior)) fail('stale');
-      } else if (!pinned.has(provider) || original || allowWrites || preferred || !reconnectId || found.length !== 1 ||
+      } else if (!pinned || original || allowWrites || preferred || !reconnectId || found.length !== 1 ||
           prior.templateKey !== key || !prior.enabled || prior.canEdit === false || prior.type !== 'stdio' ||
           prior.command !== 'soduwork-connector' || prior.args?.length !== 1 || prior.args[0] !== provider ||
           prior.oauth?.provider !== provider || !prior.oauth.connectionId || prior.env?.ALLOW_WRITES === 'true' ||
@@ -439,7 +440,7 @@
     const fields = fieldList(auth.fields, writes, flow?.tokenKey, remote, setup);
     const fileDatabase = database && setup.auth?.mode === 'file';
     const requiresIdentity = !database && setup.auth?.mode === 'required';
-    const requiresProbe = !!managed || !!database || pinned.has(provider) || requiresIdentity;
+    const requiresProbe = !!managed || !!database || requiresIdentity || provider === 'google-drive';
     // Validate public answers before the chat consumes them. The final probe
     // still validates the entire request, including credentials and defaults.
     function accepts(field, value) {
@@ -453,18 +454,19 @@
       try { fieldValue(field, value, false, setup); return true; }
       catch { return false; }
     }
-    const providerId = managed?.id || (flow ? 'api' : supported.has(provider) && !writes ? provider : null);
+    const providerId = managed?.id || (flow ? 'api' : login && !writes ? provider : null);
     let oauth = null;
     if (managed) {
       if (managed.flow === 'authorizationCodePkce') oauth = Object.freeze({ provider, label: managed.label, scopes: managed.scopes });
     } else if (providerId && api.connectorOAuthProviders && api.startConnectorOAuth && global.soduWorkAPI?.openExternal) {
       const meta = await api.connectorOAuthProviders().catch(() => null);
       assertCurrent();
-      const info = meta?.providers?.find(item => item.id === providerId && item.available === true);
+      const info = flow ? meta?.providers?.find(item => item.id === providerId) :
+        global.SoduWorkConnectorConfig.loginMetadata(meta, providerId, api.hubBase?.());
       const tokenField = flow?.tokenKey || info?.tokenField;
-      if (info && (flow || info.readOnly !== false) && fields.some(field => field.key === tokenField && field.secret)) {
+      if (info?.available === true && fields.some(field => field.key === tokenField && field.secret)) {
         const hosts = flow ? [...new Set([new URL(flow.authorizationUrl).host, new URL(flow.tokenUrl).host])] : [];
-        oauth = Object.freeze({ provider: providerId, label: flow ? hosts.join(' / ') : info.label,
+        oauth = Object.freeze({ provider: providerId, pinned, label: flow ? hosts.join(' / ') : info.label,
           scopes: Object.freeze([...(auth.scopes || info.scopes || [])]), tokenField, redirectUri: text(info.redirectUri) });
       }
     }
@@ -566,23 +568,19 @@
         return validateManagedLogin(url, { ...managed, clientId: started.clientId }, attempt, api);
       }
       if (managed) return validateManagedLogin(url, managed, attempt, api);
-      const expected = flow ? new URL(flow.authorizationUrl) : null;
-      const google = providerId === 'google-drive';
-      const linear = providerId === 'linear';
-      const official = linear ? global.SoduWorkConnectorConfig.linearLogin(url, oauth.redirectUri, attempt) :
-        google ? url.host === 'accounts.google.com' && url.pathname === '/o/oauth2/v2/auth' :
-        url.host === 'login.microsoftonline.com' &&
-        /^\/(organizations|common|consumers|[0-9a-fA-F-]{36})\/oauth2\/v2\.0\/authorize$/.test(url.pathname);
-      const local = flow && url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+      if (!flow) {
+        if (!global.SoduWorkConnectorConfig.accountLoginUrl(providerId, url, oauth.redirectUri, attempt)) fail('oauth');
+        return;
+      }
+      const expected = new URL(flow.authorizationUrl);
+      const local = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
       if (!attempt || url.username || url.password || url.hash || !local && url.protocol !== 'https:' ||
-          (flow ? url.origin !== expected.origin || url.pathname !== expected.pathname : !official)) fail('oauth');
+          url.origin !== expected.origin || url.pathname !== expected.pathname) fail('oauth');
       const params = url.searchParams;
       if ([...params.keys()].some(key => params.getAll(key).length > 1 ||
           ['client_secret', 'access_token', 'refresh_token', 'id_token'].includes(key))) fail('oauth');
-      if (flow && (params.get('client_id') !== spec.env[flow.clientIdKey] ||
-          params.get('redirect_uri') !== oauth.redirectUri)) fail('oauth');
-      const scopes = flow || google || linear ? oauth.scopes : ['offline_access', ...oauth.scopes];
-      if ((flow || oauth.scopes.length) && !sameList((params.get('scope') || '').split(/\s+/).filter(Boolean), scopes))
+      if (params.get('client_id') !== spec.env[flow.clientIdKey] || params.get('redirect_uri') !== oauth.redirectUri) fail('oauth');
+      if (!sameList((params.get('scope') || '').split(/\s+/).filter(Boolean), oauth.scopes))
         fail('oauth');
     }
     async function authorize(values = {}) {
@@ -631,7 +629,7 @@
                 typeof result.oauth.connectionId === 'string' && result.oauth.connectionId) {
               await verify();
               assertCurrent();
-              if ((managed || pinned.has(providerId)) && (result.previousConnectionId || null) !== (reconnect?.oauth.connectionId || null))
+              if ((managed || pinned) && (result.previousConnectionId || null) !== (reconnect?.oauth.connectionId || null))
                 fail('account_changed');
               if (managed && !reconnect && connections.personal?.some(item => item.oauth?.connectionId === result.oauth.connectionId))
                 fail('account_changed');
@@ -647,7 +645,7 @@
                 bindingRevision = await fingerprint(compose({}, true));
                 await verify();
               }
-              if (managed || pinned.has(providerId)) {
+              if (managed || pinned) {
                 const accountHint = typeof result.accountHint === 'string' &&
                   /^[a-zA-Z0-9]\*{3}@[a-zA-Z0-9.-]{1,253}$/.test(result.accountHint) ? result.accountHint : '';
                 const matchingConnectorIds = existing.filter(item => !item.company &&
@@ -683,7 +681,7 @@
       if (managed && !(result.connectionState === 'verified' && result.authenticationTested === true ||
           result.connectionState === 'configured' && result.authenticationTested === false)) fail('probe');
       const verified = result.connectionState === 'verified' && result.authenticationTested === true;
-      if ((requiresIdentity || provider === 'google-drive' || spec.oauth?.provider === 'linear') && !verified)
+      if ((requiresIdentity || provider === 'google-drive' || pinned && spec.oauth?.provider === provider) && !verified)
         fail(provider === 'google-drive' ? 'driveProbe' : 'probe');
       if (!database) return { authenticationTested: result.authenticationTested === true };
       // Legacy Runners provide an identity receipt for authenticated probes
@@ -731,7 +729,7 @@
         await verify();
         const response = await call(() => api.saveMyMcpServer(spec, reconnect || null), 'save');
         const added = response?.personal?.find(item => item.id === id && item.name === name && item.enabled);
-        if (response?.ok !== true || !added || binding && (managed || pinned.has(provider)) &&
+        if (response?.ok !== true || !added || binding && (managed || pinned) &&
             (added.oauth?.provider !== provider || added.oauth.connectionId !== binding.connectionId)) fail('save');
         const { report } = checked;
         finished = true;
@@ -750,10 +748,10 @@
         if (!reusable(list).some(item => item.id === selectedId && item.name === choice.name && item.company === choice.company))
           fail('stale');
         let report = { authenticationTested: false };
-        if (requiresProbe) {
-          const lookup = catalog => (choice.company ? catalog.company : catalog.personal).find(item => item.id === selectedId);
-          const spec = lookup(list);
-          if (!spec || await fingerprint(lookup(connections)) !== await fingerprint(spec)) fail('stale');
+        const lookup = catalog => (choice.company ? catalog.company : catalog.personal).find(item => item.id === selectedId);
+        const spec = lookup(list);
+        if (!spec || await fingerprint(lookup(connections)) !== await fingerprint(spec)) fail('stale');
+        if (requiresProbe || pinned && spec.oauth?.provider === provider) {
           const result = await call(() => choice.company ? api.probeCompanyMcp(selectedId) :
             api.probeMyMcpServer(spec), database ? 'dbProbe' : 'probe');
           report = verification(result, spec);

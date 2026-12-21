@@ -233,7 +233,7 @@ def _verify_target(cursor, kind, values):
     return "table_read"
 
 
-def _sql(kind, values, name, args, timeout):
+def _sql(kind, values, name, args, timeout, *, include_keys=False):
     if name is not None:
         try:
             sql, params, limit = statement(kind, name, args, values=values)
@@ -255,7 +255,17 @@ def _sql(kind, values, name, args, timeout):
         cursor.execute(sql, params)
         columns = [str(c[0]) for c in cursor.description]
         rows = cursor.fetchmany(limit)
-        return {"columns": columns, "rows": rows, "limit": limit,
+        keys = []
+        if include_keys and rows:
+            scope = {key: args[key] for key in ("schema", "table") if key in args}
+            describe, bound, cap = statement(kind, "describe_table", scope, values=values)
+            cursor.execute(describe, bound)
+            metadata = cursor.fetchmany(cap)
+            # The last field is the reviewed primary_key projection. An
+            # incomplete schema cannot establish a composite identity.
+            if len(metadata) < cap:
+                keys = [row[0] for row in metadata if row[-1] in (True, 1)]
+        return {**extra.page_identity(columns, keys), "columns": columns, "rows": rows, "limit": limit,
                 "offset": (args or {}).get("offset", 0),
                 "notice": "有界读取，非快照；分页需使用唯一排序字段，数据变动仍可能影响分页。"}
     except Exception as exc:
@@ -363,6 +373,22 @@ def _probe(driver, spec, kind, values, timeout):
         return result("needs_auth" if extra._auth_error(exc) else "error")
 
 
+def _can_read_back(spec, kind, values, tools, args):
+    """A confirmed write never supplies an implicit read grant."""
+    from .connector_model_policy import allowed
+    read = {"sqlite": "read_rows", "postgres": "read_rows", "mysql": "read_rows",
+            "mongodb": "find_documents", "redis": "get_value", "elasticsearch": "get_document"}.get(kind)
+    if (not read or "allowedTools" not in spec or not allowed(spec, read)
+            or not any(t["name"] == read and t["readOnly"] is True for t in tools)):
+        return False
+    if read == "read_rows":
+        try:
+            read_tables(kind, values, schema=args.get("schema", "public"), table=args.get("table"))
+        except InputError:
+            return False
+    return True
+
+
 def _call(driver, spec, kind, values, tools, name, args, timeout):
     from .mcp_servers import tool_allowed
     if not tool_allowed(spec, name):
@@ -382,9 +408,16 @@ def _call(driver, spec, kind, values, tools, name, args, timeout):
             return driver.write_result(values, args, max(3, timeout))
     try:
         if name == changes.TOOL:
-            data = changes.execute(kind, values, args, timeout)
+            data = changes.execute(kind, values, args, timeout,
+                                   allow_read=_can_read_back(spec, kind, values, tools, args))
             if isinstance(data, str):
                 return data
+        elif writing and kind in ("mongodb", "redis"):
+            data = driver.call(values, name, args, timeout,
+                               allow_read=_can_read_back(spec, kind, values, tools, args))
+        elif (name == "read_rows" and kind in ("sqlite", "mysql", "postgres")
+              and "describe_table" in (spec.get("allowedTools") or []) and tool_allowed(spec, "describe_table")):
+            data = driver.call(values, name, args, timeout, include_keys=True)
         else:
             data = driver.call(values, name, args, timeout)
         return extra._json({"content": [{"type": "text", "text": extra._bounded(data)}], "isError": False})

@@ -209,7 +209,6 @@
     const initial = !cards.size;
     if (initial) renderCatalog();
     const item = CompanionRegistry.current(cfg);
-    document.getElementById('companionVisibleChk').checked = cfg.petVisible === true;
     syncBehavior(item);
     if (selectedId !== item.id) {
       releasePreview();

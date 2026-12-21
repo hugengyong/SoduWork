@@ -2,6 +2,7 @@ import * as T from './vendor/three.module.min.mjs'
 import { group, shapes } from './chick-shapes.mjs'
 import { createRig } from './chick-rig.mjs'
 import { chickHead } from './chick-head.mjs'
+import { pointerPitch } from './tianqing/PetMotion.mjs'
 
 const { PI, cos, sin, abs, max } = Math
 const { damp, clamp, lerp, smoothstep } = T.MathUtils
@@ -242,7 +243,7 @@ export class BasketballChick {
     this.body.updateMatrix()
     const follow = (1 - this.work) * (1 - sleep) * (1 - toss)
     this.head.rotation.set(
-      damp(this.head.rotation.x, -0.18*y - 0.06*lookY*follow + 0.012*breath + 0.16*sleep + 0.06*landing, 8, dt),
+      damp(this.head.rotation.x, -0.18*y - pointerPitch(lookY, follow, 0.06) + 0.012*breath + 0.16*sleep + 0.06*landing, 8, dt),
       damp(this.head.rotation.y, 0.285*x + 0.105*lookX*follow + this.work*(0.145 + 0.025*sin(t)) + 0.1*sleep, 8, dt),
       damp(this.head.rotation.z, 0.026*sin(t*1.4)*this.work + 0.1*hello + 0.13*lift + 0.17*sit - 0.31*sleep, 8, dt))
     this.head.position.y = 700 + 4*breath - 42*sleep + 6*defend - 16*landing - 17*sit

@@ -20,7 +20,7 @@ function element() {
 }
 
 function setup(catalog) {
-  const elements = Object.fromEntries(['companionsPanel', 'companionName', 'companionVisibleChk',
+  const elements = Object.fromEntries(['companionsPanel', 'companionName',
     'companionsHint', 'companionBehavior', 'companionEnabled', 'companionClick', 'companionIdle', 'companionIdleMinutes',
     'companionPreviewStatus', 'companionIdleDetails', 'companionIdleHint', 'companionIdleFlow', 'companionUntilRest', 'companionUntilSleep',
     'companionTryHint', 'companionTrySleep', '.companion-tabs', '.companions-body', '.companions-catalog', '.companion-model', '.companion-states', '.companion-actions', '.companion-size'
@@ -107,7 +107,9 @@ test('desktop companion navigation opens in the workspace and the separate prefe
   const page = read('desk.html');
   assert.equal(page.split('id="companionsPanel"').length, 2);
   assert.match(page, /companions:'桌面伙伴'/);
-  assert.match(page, /id="petVisibleChk">桌面伙伴<\/label>/);
+  assert.equal(page.match(/id="petVisibleChk"/g)?.length, 1);
+  assert.match(page, /class="set-group desktop-entries"[\s\S]*?id="petVisibleChk">桌面伙伴<\/label>/);
+  assert.doesNotMatch(page, /id="companionVisibleChk"|在桌面显示/);
   assert.match(page, /src="components\/settings\/companions\.js"/);
   assert.match(page, /href="components\/settings\/companions\.css"/);
   assert.match(page, /companion-renderer\.js"><\/script>\s*<script src="components\/pet\/companion-behavior\.js"/);
@@ -150,6 +152,25 @@ test('the grouped picker mounts one preview and changing its action never saves 
   assert.equal(f.active().at(-1), preview, 'unrelated configuration changes preserve the preview');
   assert.deepEqual(f.writes, ['assistant']);
   assert.deepEqual(f.cfg, { petVisible:false, petStyleId:'assistant', _lastSkinId:'box-biz' });
+});
+
+test('legacy full-screen preferences do not add a switch or change visibility in the companion picker', () => {
+  assert.doesNotMatch(read('desk.html'), /companionAboveFullscreen|其他应用全屏时置顶/);
+  const f = setup();
+  const edits = [];
+  f.host.saveCfg = field => edits.push(field);
+  f.cfg.petVisible = true;
+  f.cfg.petAboveFullscreen = false;
+  f.host.openCompanionSettings();
+  f.buttons()[1].emit('click');
+  f.host.closeCompanionSettings();
+  f.host.openCompanionSettings();
+  f.cfg.petAboveFullscreen = true;
+  f.host.emit('soduwork-config-hydrated');
+  assert.equal(f.cfg.petVisible, true);
+  assert.deepEqual(f.writes, ['office-hamster']);
+  assert.deepEqual(edits, []);
+  assert.deepEqual(f.changes, []);
 });
 
 test('completion returns to standing and switching character discards the old deadline', () => {
@@ -218,7 +239,7 @@ test('a hidden or closed picker releases its live preview, and restored choices 
   f.host.openCompanionSettings();
   Object.assign(f.cfg, {petVisible:true, petStyleId:'office-hamster'});
   f.host.emit('soduwork-config-hydrated');
-  assert.equal(f.elements.companionVisibleChk.checked, true);
+  assert.equal(f.cfg.petVisible, true);
   assert.equal(f.elements.companionName.textContent, '加班仓鼠');
   f.states().find(button => button.dataset.previewState === 'working').emit('click');
   f.host.document.hidden = true;

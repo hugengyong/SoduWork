@@ -262,6 +262,9 @@
       const result=await api.probeMyMcpServer(spec);
       if (!valid()) return null;
       if (result?.ok===false) throw Error(result.error||result.message||'暂时无法连接，请检查授权或执行设备');
+      if (config.accountLogin(spec.oauth?.provider)?.pinned &&
+          (result?.ok !== true || result.connectionState !== 'verified' || result.authenticationTested !== true))
+        throw Error('账号或权限验证未通过');
       verified=fingerprint(spec);lastResult=result;
       const state=global.SoduWorkConnectorConfig.status(result,commercial);
       show(state.state,state.title,state.detail);return result||{};
@@ -279,6 +282,9 @@
         try{
           await auth.ready;
           if(!current())return;
+          // A failed reauthorization must not turn a disabled draft into a grant removal.
+          if(saveDraft && initial?.oauth && auth.usesLogin() && !auth.binding())
+            throw Error('授权未完成，请重新授权或填写凭据');
           validate(compose(!saveDraft));
           if(!saveDraft&&!await auth.authorize())return;
         }catch(e){if(current())show('bad','连接未完成',errorText(e,'授权未完成，请重试'));return;}

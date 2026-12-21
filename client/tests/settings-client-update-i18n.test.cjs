@@ -36,7 +36,7 @@ const STUBBED_IDS = new Set(['clientUpdateBadge', 'clientUpdateDot', 'clientUpda
   'clientUpdateDetail', 'clientUpdateAction', 'clientUpdateBlockers',
   'settingsPanel', 'scaleSeg', 'fontSeg', 'localeSelect', 'workRootPath',
   'workRootSave', 'workRootNote', 'boxNameInput', 'boxNameSave', 'boxBindNote',
-  'skinOpenBtn', 'skinCurName', 'petVisibleChk', 'companionVisibleChk', 'dockVisibleChk', 'trayVisibleChk',
+  'skinOpenBtn', 'skinCurName', 'petVisibleChk', 'dockVisibleChk', 'trayVisibleChk',
   'settingsClose', 'pet']);
 
 function bootClientUpdateCard(initialCfg = { uiScale: 'medium', fontScale: 'medium', petVisible: true, dockVisible: true, trayVisible: true }) {
@@ -120,7 +120,6 @@ test('settings defaults leave desktop widgets unchecked and late saved preferenc
   const sandbox = bootClientUpdateCard({});
   const checkbox = id => sandbox.document.getElementById(id);
   assert.equal(checkbox('petVisibleChk').checked, false);
-  assert.equal(checkbox('companionVisibleChk').checked, false);
   assert.equal(checkbox('dockVisibleChk').checked, false);
   assert.equal(checkbox('trayVisibleChk').checked, true);
   assert.equal(checkbox('pet').style.display, 'none');
@@ -129,7 +128,6 @@ test('settings defaults leave desktop widgets unchecked and late saved preferenc
   Object.assign(sandbox.cfg, { petVisible: true, dockVisible: true, trayVisible: false });
   sandbox.dispatchEvent(new sandbox.CustomEvent('soduwork-config-hydrated'));
   assert.equal(checkbox('petVisibleChk').checked, true);
-  assert.equal(checkbox('companionVisibleChk').checked, true);
   assert.equal(checkbox('dockVisibleChk').checked, true);
   assert.equal(checkbox('trayVisibleChk').checked, false);
   assert.equal(checkbox('pet').style.display, '');
@@ -137,28 +135,29 @@ test('settings defaults leave desktop widgets unchecked and late saved preferenc
   Object.assign(sandbox.cfg, { petVisible: false, dockVisible: false });
   sandbox.dispatchEvent(new sandbox.CustomEvent('soduwork-store-hydrated'));
   assert.equal(checkbox('petVisibleChk').checked, false);
-  assert.equal(checkbox('companionVisibleChk').checked, false);
   assert.equal(checkbox('dockVisibleChk').checked, false);
   assert.equal(checkbox('pet').style.display, 'none');
 });
 
-test('the companion picker and general settings share one desktop visibility flag', () => {
-  const sandbox = bootClientUpdateCard({petVisible: false, petStyleId:'penguin', _lastSkinId:'box-biz'});
-  const buttons = ['companionVisibleChk', 'petVisibleChk'].map(id => sandbox.document.getElementById(id));
+test('General settings toggles the desktop companion without changing its appearance', () => {
+  const sandbox = bootClientUpdateCard({petVisible: false, petStyleId:'red-panda', _lastSkinId:'box-biz'});
+  const checkbox = sandbox.document.getElementById('petVisibleChk');
+  const pet = sandbox.document.getElementById('pet');
   const before = { ...sandbox.cfg };
-  let saves = 0;
-  sandbox.saveCfg = () => { saves++; };
-  for (const btn of buttons) btn.addEventListener = (type, fn) => { if (type === 'change') btn.toggle = fn; };
+  const saves = [];
+  sandbox.saveCfg = (...keys) => saves.push(keys);
+  let toggle;
+  checkbox.addEventListener = (type, fn) => { if (type === 'change') toggle = fn; };
   sandbox._bindSettingsEvents();
-  buttons[0].checked = true;
-  buttons[0].toggle();
-  assert.equal(sandbox.cfg.petVisible, true);
-  assert.equal(buttons[1].checked, true);
-  buttons[1].checked = false;
-  buttons[1].toggle();
-  assert.equal(buttons[0].checked, false);
+  checkbox.checked = true;
+  toggle();
+  assert.deepEqual(sandbox.cfg, { ...before, petVisible: true });
+  assert.equal(pet.style.display, '');
+  checkbox.checked = false;
+  toggle();
+  assert.equal(pet.style.display, 'none');
   assert.deepEqual(sandbox.cfg, before);
-  assert.equal(saves, 2);
+  assert.deepEqual(saves, [['petVisible'], ['petVisible']]);
 });
 
 test('desktop companion navigation, badges and new artwork localize in the installed catalogs', () => {
@@ -172,7 +171,7 @@ test('desktop companion navigation, badges and new artwork localize in the insta
     assert.equal(i18n.t('companion.size', '{width} × {height} px', {width:72, height:72}), '72 × 72 px');
     assert.match(i18n.t('companion.count', '{count} 款', {count:4}), /^4/);
     if (locale === 'zh-CN') continue;
-    for (const label of ['选择悬浮球或动态助手', '在桌面显示', '动作预览', '待命', '工作中',
+    for (const label of ['选择悬浮球或动态助手', '动作预览', '待命', '工作中',
       '伙伴形象', '互动行为', '设置伙伴的互动方式', '开启互动', '伙伴朝向', '跟随鼠标', '固定朝向', '点击回应', '空闲打盹',
       '鼠标靠近时，伙伴会看向它，移远后视线回正。',
       '等待时长', '试试打盹', '唤醒', '1 分钟', '5 分钟', '10 分钟', '30 分钟', '在伙伴身上移动鼠标，试试单击和连点。',

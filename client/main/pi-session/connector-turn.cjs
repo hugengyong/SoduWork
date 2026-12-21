@@ -29,7 +29,7 @@ async function prepare(options, cancelled = () => false, excludeServers = [], { 
       reason: '无法确认所选连接与插件的固定绑定一致。请确认连接名称和标签，或取消选择该插件后重试。',
     } };
     return { cleanup, redact, hasSecrets: Boolean((grant?.servers?.length || grant?.platformLease) && grant?.redact),
-      augment: (value, extraGuide) => context.augment(value, [grant?.guide || unavailable, extraGuide].filter(Boolean).join('\n\n')) };
+      augment: (value, extraGuide) => context.augment(value, [grant?.guide ?? unavailable, extraGuide].filter(Boolean).join('\n\n')) };
   } catch (_) {
     cleanup();
     return { cleanup, redact,

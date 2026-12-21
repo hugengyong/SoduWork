@@ -12,13 +12,6 @@ from . import (
 )
 from .connector_insert_schema import insert_tables
 
-_WRITES = {
-    "gmail": "send_message",
-    "postgres": "insert_row", "mysql": "insert_row", "sqlite": "insert_row",
-    "github": "create_issue", "jira": "create_issue", "linear": "create_issue",
-    "confluence": "create_page",
-}
-
 
 def valid_selection(value):
     if not isinstance(value, dict):
@@ -95,12 +88,13 @@ def actions(row):
 def write_tool(row):
     template = _template(row)
     env = row.get("env") or {}
-    if (not template or not row.get("enabled") or row.get("oauth") or row.get("apiDefinition")
+    if (not template or template.get("trust") != "reviewed" or not row.get("enabled")
+            or row.get("oauth") or row.get("apiDefinition")
             or env.get("ALLOW_WRITES") != "true" or "LINEAR_MCP_ACCESS_TOKEN" in env):
         return ""
     kind = template["providerId"]
     from .connector_database_change import TOOL, enabled
-    name = TOOL if enabled(kind, env) else _WRITES.get(kind)
+    name = TOOL if enabled(kind, env) else template.get("conversationWriteTool")
     if not name or not connector_model_policy.allowed(row, name):
         return ""
     if name == "insert_row" and not insert_tables(kind, env):
@@ -150,7 +144,7 @@ def restrict(spec, row, write=""):
         if write != write_tool(row) or spec.get("env", {}).get("ALLOW_WRITES") != "true":
             raise ValueError("此连接未授权本轮写入")
         allowed.append(write)
-        if write == "database_change":
+        if connector_catalog.database_template(_template(row)):
             spec["_databasePreview"] = True
     if not allowed:
         raise ValueError("此连接没有可用的只读操作")

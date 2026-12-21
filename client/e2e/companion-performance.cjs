@@ -79,12 +79,19 @@ async function measure() {
     pet.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0,
       buttons: type === 'pointerup' ? 0 : 1, pointerId: 2, pointerType: 'mouse', clientX:x, clientY:y }));
   }
-  let last;
+  // Measure the pointer event to style update, not the time to GPU presentation.
+  let last, lastMove, lag, layoutMoves;
   new MutationObserver(() => {
-    if (moves && pet.style.left !== last) {
-      last = pet.style.left;
-      moves.push(performance.now());
-    }
+    if (!moves || lastMove == null) return;
+    const { left, top, translate } = pet.style;
+    const layout = left + '/' + top;
+    if (last.layout === layout && last.translate === translate) return;
+    if (last.layout !== layout) layoutMoves++;
+    last = { layout, translate };
+    const now = performance.now();
+    moves.push(now);
+    lag.push(now - lastMove);
+    lastMove = null;
   }).observe(pet, { attributes: true, attributeFilter: ['style'] });
   rememberOverlayDisplays({ displays: [{ id: 1, x: 0, y: 0, width: innerWidth, height: innerHeight, primary: true }] });
   const challenge = async (id, phase, ms) => {
@@ -97,6 +104,8 @@ async function measure() {
     if (dragging) pointer('pointerdown');
     const frames = [];
     draws = []; moves = []; samples = 0;
+    last = { layout: pet.style.left + '/' + pet.style.top, translate: pet.style.translate };
+    lastMove = null; lag = []; layoutMoves = 0;
     bench.shapes = bench.saves = 0;
     const start = await next();
     let t = start;
@@ -106,6 +115,7 @@ async function measure() {
       if (dragging) {
         x = Math.round(startX + k*600);
         y = Math.round(220 + Math.sin(k*6.28)*70);
+        lastMove = performance.now();
         pointer('pointermove');
       }
       if (phase === 'look') {
@@ -122,8 +132,10 @@ async function measure() {
     const dragShapes = bench.shapes;
     if (dragging) pointer('pointerup');
     const elapsed = t-start;
+    lag.sort((a,b) => a-b);
     rows.push({ id, phase, raf: summary(frames,elapsed), render: summary(draws,elapsed),
-      ...(dragging ? { position:summary(moves,elapsed), savesDuring:during, savesAfter:bench.saves } : {}),
+      ...(dragging ? { position:summary(moves,elapsed), savesDuring:during, savesAfter:bench.saves,
+        layoutMoves, styleLagP95ms: Number(lag[Math.floor(lag.length * .95)]?.toFixed(2)) } : {}),
       shapes:dragShapes, samples });
     draws = moves = null;
     if (phase === 'look') {
@@ -183,7 +195,8 @@ async function run() {
       }
     }
     for (const row of results.filter(item => item.phase === 'drag')) {
-      if (!row.render.fps || !row.position.fps || row.savesDuring !== 0 || row.savesAfter !== 1 ||
+      if (!row.render.fps || !row.position.fps || row.layoutMoves !== 0 ||
+          row.savesDuring !== 0 || row.savesAfter !== 1 ||
           row.samples !== 0 || !row.shapes || row.shapes > 12) {
         throw Error('Unexpected drag work for ' + row.id + ': ' + JSON.stringify(row));
       }
