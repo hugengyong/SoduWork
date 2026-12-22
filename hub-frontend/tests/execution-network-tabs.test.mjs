@@ -38,8 +38,10 @@ test('execution network honors a direct runner link once and defaults to employe
   const direct = await mount()
   t.after(() => direct.unmount())
   assert.equal(tabs(direct)[1].props['aria-selected'], true, 'runner management opens the requested tab once')
+  assert.deepEqual(tabs(direct).map(node => node.props.id), ['en-tab-devices', 'en-tab-runners'])
   direct.unmount()
-  for (const alternate of [1, 2]) {
+  for (const savedTab of ['runners', 'access']) {
+    const alternate = 1
     const page = await mount()
     t.after(() => page.unmount())
     assert.equal(tabs(page)[0].props['aria-selected'], true, 'the first tab is selected on entry')
@@ -50,7 +52,7 @@ test('execution network honors a direct runner link once and defaults to employe
     page.unmount()
 
     // Simulate a fresh visit/refresh, including values left by an older version.
-    saved.set('soduwork-execution-tab', alternate === 1 ? 'runners' : 'access')
+    saved.set('soduwork-execution-tab', savedTab)
     const reopened = await mount()
     t.after(() => reopened.unmount())
     assert.equal(tabs(reopened)[0].props['aria-selected'], true, 'reopening returns to employee devices')

@@ -94,7 +94,13 @@ async function measure() {
     lastMove = null;
   }).observe(pet, { attributes: true, attributeFilter: ['style'] });
   rememberOverlayDisplays({ displays: [{ id: 1, x: 0, y: 0, width: innerWidth, height: innerHeight, primary: true }] });
+  // Canvas readback misses CSS opacity applied by the desktop container.
+  function checkOpacity(id, phase) {
+    const opacity = getComputedStyle(pet).opacity;
+    if (opacity !== '1') throw Error(id + ' desktop opacity during ' + phase + ': ' + opacity);
+  }
   const challenge = async (id, phase, ms) => {
+    checkOpacity(id, phase);
     const dragging = phase === 'drag';
     const bounds = phase === 'look' && pet.getBoundingClientRect();
     const picture = pet.querySelector('.companion-picture');
@@ -148,6 +154,7 @@ async function measure() {
   for (const id of ['soduwork-signature', 'red-panda', 'basketball-chick', 'office-hamster', 'tianqing', 'yaochuan', 'silver-boy', 'silver-girl']) {
     cfg.petStyleId = id;
     CompanionHost.sync('resting');
+    checkOpacity(id, 'mount');
     setPetPos(125,220);
     x = 160; y = 220;
     bench.input = { x, y, idleSeconds:5 };
@@ -166,6 +173,7 @@ async function measure() {
     await delay(1100);
     await challenge(id,'drag',2500);
     await delay(550);
+    checkOpacity(id, 'after drag');
     if (!pet.querySelector('canvas')) throw Error('WebGL context lost');
     if (Math.abs(cfg.hubX - (x-35)) > 1) throw Error('Incorrect final placement');
     if (!CompanionHost.hitRects(pet.getBoundingClientRect())?.length) throw Error('Missing hit region');

@@ -179,11 +179,18 @@ function create({ app, BrowserWindow, ipcMain, screen, globalShortcut, Notificat
          interactive regions.
       */
       if (typeof mainWindow.setFocusable === 'function') {
+        // On Windows, disabling focus on a toolbar can synchronously deactivate
+        // its sibling. Only restore the work window displaced by this call.
+        const owner = next && process.platform === 'win32' ? BrowserWindow.getFocusedWindow?.() : null;
         mainWindow.setFocusable(!next);
+        if (owner && owner !== mainWindow && !BrowserWindow.getFocusedWindow() &&
+            !owner.isDestroyed() && owner.isVisible() && !owner.isMinimized() && getWorkWindows().includes(owner)) {
+          owner.focus();
+        }
       }
-      // On macOS blur() orders the entire window out and back, even when
-      // it was never key. Only a window that actually took focus needs this.
-      if (next && process.platform === 'darwin' && !mainWindow.isFocused()) return;
+      // Redundant blur can activate another window on Windows and order the
+      // overlay out and back on macOS. A real click still releases focus.
+      if (next && (process.platform === 'darwin' || process.platform === 'win32') && !mainWindow.isFocused()) return;
       if (next && typeof mainWindow.blur === 'function') mainWindow.blur();
     } catch (e) {
       _overlayInputIgnored = null;

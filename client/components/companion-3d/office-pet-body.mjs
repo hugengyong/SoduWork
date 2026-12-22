@@ -27,7 +27,8 @@ export function uniform(body) {
     p[1] += 29 * exp(-((p[0]/18) ** 2)) * smoothstep(cos(a),.82,1) * (1-smoothstep(p[1],246,291))
   }
   loft(body,suit,[[233,258,202,0,.55],[235,281,219,0,.6],[238,287,224,0,.73],
-    [245,288,225],[278,286,225],[322,281,219],[371,278,217],[411,271,206,0,.96],
+    [245,288,225,0,1.08],[248,287,224,0,.84],[254,287,225],[278,286,225],
+    [322,281,219],[371,278,217],[411,271,206,0,.96],
     [441,266,184,0,.87],[464,264,149,0,.83],[488,257,114,0,.77],
     [510,237,100,0,.68],[532,218,94,0,.54],[551,2,2,0,.5]], {steps:96,shape})
 
@@ -58,16 +59,35 @@ export function uniform(body) {
   oval(body,0x7a9bb9,0,333,238,10,9,4,10)
   const pocket = joint(body,120,325,199)
   pocket.rotation.set(-.08,.40,0,'YXZ')
-  box(pocket,0x344b69,[12,46,11],5,[6,44,2])
+  box(pocket,0x344b69,[13,45,11],5,[12,40,2])
   box(pocket,trim,[75,72,14],12,[0,0,0])
   box(pocket,0x98b8dd,[68,65,14],10,[0,1,4])
+  box(pocket,0xb8d2ec,[72,11,10],4,[0,27,9])
+  box(pocket,0xffc66a,[7,31,8],3,[12,37,14])
   cord(body,paw,11,[[164,99,-96],[218,71,-171],[270,35,-161],[304,19,-125]])
   oval(body,paw,304,19,-125,11,11,11,10)
 }
 
 function foot(leg) {
-  oval(leg,paw,0,-11,17,50,26,66,16)
-  for(let i=-1;i<=1;i++) oval(leg,paw,i*23,-18,68-5*abs(i),16,15,24,10)
+  // One gently arched foot from the pads to the ankle. The fur blends
+  // into the heel even when the toes lift off the ground in the seated pose.
+  const rings = [[-36,1,1,22],[-34,42,54,23],[-27,54,67,24],[-13,56,72,24],
+    [1,51,62,16],[13,47,52,6],[36,50,48,-7],[68,46,44,-18],[88,1,1,-23]]
+  const count = leg.userData.compact ? 15 : 30
+  const mesh = loft(leg,0xffffff,Array.from({length:count+1},(_,i)=>profile(rings,i/count)),{
+    steps:48, shape(p) {
+      const groove = exp(-(((abs(p[0])-17)/5)**2)) * smoothstep(p[2],53,85)
+      p[2] -= 6*groove
+      p[3] = .76+.24*smoothstep(p[1],-34,-9)-.18*groove
+    }
+  })
+  const {position,color} = mesh.geometry.attributes
+  const tint = new Color(), fur = new Color(0xffdbb1)
+  for (let i=0;i<position.count;i++) {
+    const y = position.getY(i), z = position.getZ(i)
+    tint.set(paw).lerp(fur,smoothstep(y-.3*z,-11,17)).multiplyScalar(color.getX(i))
+    color.setXYZ(i,tint.r,tint.g,tint.b)
+  }
 }
 
 export function limb(body, side) {

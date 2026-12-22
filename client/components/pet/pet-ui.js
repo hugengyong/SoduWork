@@ -603,9 +603,10 @@ function updatePet() {
   /* Rebuild the SVG when character or gender changes. */
   renderPetSVG(cfg.gender);
 
-  /* All companions share the same authoritative task state. */
+  /* Static orbs keep their existing task and reminder behavior. */
   const soduWorkState = allDone ? 'complete' : (doing.length ? 'working' : (unfinished.length ? 'ready' : 'resting'));
-  globalThis.CompanionHost?.sync(soduWorkState);
+  if (globalThis.CompanionActivity) globalThis.CompanionActivity.sync(tasks);
+  else globalThis.CompanionHost?.sync(soduWorkState);
   if (typeof SoduWorkPetSkin !== 'undefined' && SoduWorkPetSkin.setState) {
     SoduWorkPetSkin.setState(soduWorkState);
   }

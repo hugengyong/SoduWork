@@ -89,6 +89,7 @@ function harness(t, { readyDuringLoad = false, synchronousBlur = false, translat
     }
     isDestroyed() { return this.destroyed; }
     isVisible() { return this.visible; }
+    isMinimized() { return false; }
     isFocused() { return false; }
     getContentBounds() { return this.bounds; }
     getBounds() { return this.bounds; }
@@ -622,7 +623,7 @@ test('single component keeps its visible shape and releases input before notifyi
   assert.equal(win.focusable, true, 'interactive overlay can receive pointer focus');
   win.calls.length = 0;
   win.emit('blur');
-  const expected = process.platform === 'darwin' ? ['ignore', 'focusable', 'send']
+  const expected = ['darwin', 'win32'].includes(process.platform) ? ['ignore', 'focusable', 'send']
     : ['ignore', 'focusable', 'blur', 'send'];
   assert.deepEqual(win.calls.slice(0, expected.length).map(call => call[0]), expected);
   assert.equal(win.calls.some(call => call[0] === 'shape'), false);
@@ -632,7 +633,7 @@ test('single component keeps its visible shape and releases input before notifyi
   assert.equal(win.ignored, true, 'passive overlay waits for the current region revision');
 });
 
-test('moving between the pet and shortcut rail never orders an unfocused macOS overlay out', t => {
+test('moving between the pet and shortcut rail avoids redundant blur on macOS and Windows', t => {
   const h = harness(t), win = h.controller.createWindow();
   h.ready(win);
   h.workWindows.push({ isDestroyed: () => false, isVisible: () => true,
@@ -654,8 +655,68 @@ test('moving between the pet and shortcut rail never orders an unfocused macOS o
   }
   assert.equal(win.focusCount, 0);
   assert.equal(win.calls.some(([op]) => ['show', 'hide', 'top'].includes(op)), false);
-  assert.equal(win.calls.filter(([op]) => op === 'blur').length, process.platform === 'darwin' ? 0 : 8);
+  assert.equal(win.calls.filter(([op]) => op === 'blur').length, ['darwin', 'win32'].includes(process.platform) ? 0 : 8);
   assert.equal(h.query('window-get-overlay-shape', win).revision, revision);
+});
+
+test('parking an unfocused Windows overlay only restores the work window displaced by setFocusable', t => {
+  const h = harness(t), win = h.controller.createWindow();
+  h.ready(win);
+  const work = new win.constructor({ show: true });
+  const other = new win.constructor({ show: true });
+  h.workWindows.push(work);
+  let focused = work, displacedBy = null;
+  win.constructor.getFocusedWindow = () => focused;
+  win.setFocusable = value => {
+    win.focusable = value;
+    if (!value) focused = displacedBy;
+  };
+  function leavePet() {
+    h.screen.cursor = { x: 110, y: 110 };
+    h.timers.tick(40);
+    assert.equal(win.focusable, true);
+    h.screen.cursor = { x: 10, y: 10 };
+    h.timers.tick(40);
+    assert.equal(win.ignored, true);
+    assert.equal(win.focusable, false);
+  }
+  leavePet();
+  const restored = process.platform === 'win32' ? 1 : 0;
+  assert.equal(work.focusCount, restored);
+  leavePet();
+  assert.equal(work.focusCount, restored, 'no cached owner when another application has focus');
+  focused = work;
+  displacedBy = other;
+  leavePet();
+  assert.equal(work.focusCount, restored, 'a new focus owner wins');
+  displacedBy = null;
+  leavePet();
+  assert.equal(other.focusCount, 0, 'only a registered work window may be restored');
+  assert.equal(win.focusCount, 0);
+});
+
+test('a work window hidden, minimized or closed during the transition stays inactive', t => {
+  for (const reason of ['hidden', 'minimized', 'closed']) {
+    const h = harness(t), win = h.controller.createWindow();
+    h.ready(win);
+    const work = new win.constructor({ show: true });
+    h.workWindows.push(work);
+    let focused = work;
+    win.constructor.getFocusedWindow = () => focused;
+    win.setFocusable = value => {
+      if (value) return;
+      focused = null;
+      if (reason === 'hidden') work.hide();
+      if (reason === 'minimized') work.isMinimized = () => true;
+      if (reason === 'closed') work.close();
+    };
+    h.screen.cursor = { x: 120, y: 120 };
+    h.timers.tick(40);
+    h.screen.cursor = { x: 10, y: 10 };
+    h.timers.tick(40);
+    assert.equal(focused, null);
+    assert.equal(work.focusCount, 0, reason);
+  }
 });
 
 test('a click that really focused the overlay still releases keyboard ownership on exit', t => {

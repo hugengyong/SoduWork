@@ -198,3 +198,6 @@ if (typeof window !== 'undefined') window.addEventListener('storage', event => {
   if (event.key === STORAGE_KEY) setLocale(event.newValue)
 })
 if (typeof document !== 'undefined') document.documentElement.lang = localeSelection.locale
+// Cache-bust marker for the local preview after staged UI corrections.
+const BUILD_REVISION = 'project-toolbar-spacing-20261221'
+if (typeof globalThis !== 'undefined') globalThis.__soduworkBuildRevision = BUILD_REVISION

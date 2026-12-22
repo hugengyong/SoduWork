@@ -190,20 +190,23 @@ test('completion returns to standing and switching character discards the old de
   assert.deepEqual(f.writes, ['office-hamster']);
 });
 
-test('the bundled roster contains only six orbs and two rows of four articulated characters', () => {
+test('the bundled roster contains four choices in each of the four companion rows', () => {
   const context = {};
   vm.runInNewContext(read('components/pet/companion-registry.js'), context);
   const items = context.CompanionRegistry.list();
   const f = setup(items);
   f.cfg.petStyleId = 'soduwork-logo';
   f.host.openCompanionSettings();
-  assert.deepEqual(f.groups.map(group => group.children[1].children.length), [6, 4, 4]);
+  assert.deepEqual(f.groups.map(group => group.dataset.group), ['still', 'pixel', 'animal', 'assistant']);
+  assert.deepEqual(f.groups.map(group => group.children[0].textContent), ['桌角小星球', '像素小队', '萌宠事务所', '搭子工作室']);
+  assert.deepEqual(f.groups.map(group => group.children[1].children.length), [4, 4, 4, 4]);
   assert.deepEqual(f.buttons().map(button => button.dataset.companionId), [
-    'soduwork-logo', 'bear-vivid', 'box-biz', 'diamond-ice', 'bear-ruby', 'jade-orb',
+    'soduwork-logo', 'box-biz', 'mint-mailbox', 'moonlight-box',
+    'pixel-courier', 'pixel-coder', 'pixel-bot', 'pixel-fox',
     'soduwork-signature', 'red-panda', 'basketball-chick', 'office-hamster',
     'tianqing', 'yaochuan', 'silver-boy', 'silver-girl'
   ]);
-  for (const item of items.filter(x => x.group !== 'still')) {
+  for (const item of items.filter(x => x.group === 'animal' || x.group === 'assistant')) {
     assert.equal(item.renderer, 'three');
     assert.equal(item.capabilities.gaze, 'eyes');
     for (const url of [item.portrait, item.clip, item.poses]) {
@@ -212,7 +215,9 @@ test('the bundled roster contains only six orbs and two rows of four articulated
     const clip = fs.readFileSync(path.join(__dirname, '..', item.clip));
     assert.ok(clip.includes('ANIM') && clip.indexOf('ANMF') !== clip.lastIndexOf('ANMF'), item.id);
   }
-  for (const [id, name, size] of [['basketball-chick', '篮球小鸡', '136 × 152 px'], ['yaochuan', '曜川', '96 × 152 px']]) {
+  assert.equal(context.CompanionRegistry.current({ petStyleId: 'basketball-chick' }).name, '灌篮仔');
+  for (const [id, name, size] of [['red-panda', '布丁橘猫', '136 × 152 px'],
+    ['basketball-chick', '灌篮仔', '136 × 152 px'], ['yaochuan', '曜川', '96 × 152 px']]) {
     const item = context.CompanionRegistry.get(id);
     assert.equal(item.renderer, 'three');
     assert.equal(item.capabilities.gaze, 'eyes');
@@ -221,7 +226,48 @@ test('the bundled roster contains only six orbs and two rows of four articulated
     assert.equal(f.elements['.companion-size'].textContent, size);
     assert.deepEqual(f.active().filter(instance => !instance.thumbnail).map(instance => instance.id), [id]);
   }
-  assert.deepEqual(f.writes, ['basketball-chick', 'yaochuan']);
+  assert.deepEqual(f.writes, ['red-panda', 'basketball-chick', 'yaochuan']);
+});
+
+test('pixel characters preview every state and use their own nap sequence without changing visibility', () => {
+  const context = {};
+  vm.runInNewContext(read('components/pet/companion-registry.js'), context);
+  const f = setup(context.CompanionRegistry.list());
+  f.cfg.petStyleId = 'soduwork-logo';
+  f.host.openCompanionSettings();
+  const names = {
+    'pixel-courier': '橘子邮差', 'pixel-coder': '薄荷极客', 'pixel-bot': '星屏小瓦', 'pixel-fox': '团尾小狐'
+  };
+  const flow = f.elements.companionIdleFlow;
+  for (const [id, name] of Object.entries(names)) {
+    const item = context.CompanionRegistry.get(id);
+    assert.equal(item.renderer, 'pixel');
+    for (const url of [item.portrait, item.poses, item.atlas]) {
+      assert.ok(fs.statSync(path.join(__dirname, '..', url)).size > 0, url);
+    }
+    f.buttons().find(button => button.dataset.companionId === id).emit('click');
+    assert.equal(f.elements.companionName.textContent, name);
+    assert.equal(f.elements['.companion-size'].textContent, '144 × 144 px');
+    assert.equal(f.elements['.companion-actions'].hidden, false);
+    assert.equal(f.tabs[1].hidden, false);
+    const [preview] = f.active().filter(instance => !instance.thumbnail);
+    assert.equal(preview.id, id);
+    for (const button of f.states().slice(1)) button.emit('click');
+    assert.deepEqual(preview.states, ['ready', 'working', 'resting', 'complete']);
+    f.tabs[1].emit('click');
+    assert.equal(flow.dataset.renderer, 'pixel');
+    assert.ok(flow.querySelectorAll('img').every(img => img.src === item.poses));
+    f.elements.companionTrySleep.emit('click');
+    assert.equal(flow.dataset.current, 'resting');
+    f.tabs[0].emit('click');
+    assert.equal(flow.dataset.current, 'ready');
+  }
+  assert.deepEqual(f.writes, Object.keys(names));
+  assert.equal(f.cfg.petVisible, false);
+  f.buttons().find(button => button.dataset.companionId === 'tianqing').emit('click');
+  f.tabs[1].emit('click');
+  assert.equal(flow.dataset.renderer, 'three');
+  assert.ok(flow.querySelectorAll('img').every(img => img.src.endsWith('tianqing-poses.webp')));
 });
 
 test('opening a minimized window defers even the thumbnails until the first visible frame', () => {

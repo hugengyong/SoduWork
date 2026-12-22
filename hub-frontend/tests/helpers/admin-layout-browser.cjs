@@ -157,7 +157,7 @@ async function checkAdminLayout({ win, js, waitFor, sleep, screenshot, changeLoc
   await waitFor('document.querySelectorAll(".en-table tbody tr").length === 20', 'clear status keeps mobile')
   await js(`document.querySelector('.en-form-filter .filter-clear').click()`)
   await waitFor('document.querySelectorAll(".en-table tbody tr").length === 25', 'clear form restores all devices')
-  record('device filters clear independently and keep main tabs', await js('document.querySelectorAll(".en-tabs [role=tab]").length === 3 && !document.querySelector(".en-filter-tabs")'))
+  record('device filters clear independently and keep main tabs', await js('document.querySelectorAll(".en-tabs [role=tab]").length === 2 && !document.querySelector(".en-filter-tabs, #en-tab-access")'))
   record('device refresh button removed', await noRefresh('.en-panel button'))
   for (const size of [[1920,1080], [1280,720], [390,844]]) {
     win.setSize(...size); await sleep(180)
@@ -189,11 +189,10 @@ async function checkAdminLayout({ win, js, waitFor, sleep, screenshot, changeLoc
   record('runner clear resets page three to page one', await js('document.querySelector(".rb-card .list-pager button:first-child").disabled && document.querySelector(".rb-machine-name").textContent === "Runner 1"'))
   record('runner refresh button removed', await noRefresh('.rb-card button'))
   await screenshot('runner-status-filter')
-  await js(`document.querySelectorAll('.en-tabs [role="tab"]')[2].click()`)
+  await navigate('account-security', '.account-settings .cap-panel')
   await waitFor('!!document.querySelector(".cap-actions")', 'access policy loaded')
-  // The access policy owns cap-actions; the separate mail panel also uses the
-  // shared cap-panel style and intentionally lets an operator refresh history.
-  record('access policy retains main tab and save without refresh', await noRefresh('.cap-panel:has(> .cap-actions) button') && await js('document.querySelectorAll(".en-tabs [role=tab]").length === 3 && !!document.querySelector(".cap-actions button")'))
+  // Policy saving and mail history refresh remain independent.
+  record('account settings retain login policy and save without refresh', await noRefresh('.cap-panel:has(> .cap-actions) button') && await js('document.querySelectorAll(".account-settings .cap-actions button").length === 1 && !!document.querySelector(".mail-settings")'))
   await waitFor('!!document.querySelector(".mail-history-head button") && !document.querySelector(".mail-history-head button").disabled', 'mail history refresh available')
   record('mail history retains its explicit refresh action', await js('document.querySelector(".mail-history-head button").textContent.trim() === "Refresh"'))
   const historyReads = () => requests.filter(request => request.method === 'GET' && request.path === '/api/v1/admin/mail-deliveries').length

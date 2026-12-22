@@ -20,6 +20,7 @@ import { ja as accessCatalogJa, ko as accessCatalogKo } from './access-catalog.j
 import { ja as operationsJa, ko as operationsKo } from './operations-overview.js'
 import { ja as projectIssueDeliveryJa, ko as projectIssueDeliveryKo } from './project-issue-delivery.js'
 const ja = {
+  '查看个人数据导出和账号注销进度。注销清理失败时，可重新处理。': '個人データのエクスポートとアカウント削除の進捗を確認できます。アカウント削除時にデータの消去に失敗した場合は再試行できます。',
   '另有 {0} 条登记': '他の登録 {0} 件',
   '当前终端': '現在の端末',
   '历史及其他登记': '過去とその他の登録',
@@ -117,6 +118,7 @@ const ja = {
 };
 
 const ko = {
+  '查看个人数据导出和账号注销进度。注销清理失败时，可重新处理。': '개인 데이터 내보내기와 계정 삭제 진행 상황을 확인하세요. 계정 삭제 중 데이터 정리에 실패한 경우 다시 시도할 수 있습니다.',
   '另有 {0} 条登记': '다른 등록 {0}건',
   '当前终端': '현재 기기',
   '历史及其他登记': '이전 및 기타 등록',

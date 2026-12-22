@@ -107,18 +107,23 @@ function eye(ctx, side, x, y, blink, smile) {
   ctx.save()
   ctx.scale(side,1)
   ctx.translate(106,-38)
-  ctx.scale(.91,.8)
+  ctx.scale(1,.93)
   // Both corners of the upper lid gradually meet the lower arc. The iris
   // keeps its shape even when only a sliver of it is visible.
   const open = 1-blink
-  const inner = -12*open+7*blink, outer = -2*open+5*blink
-  const arch = 9+blink*(17-38*smile)-smile*6
+  const inner = -10*open+7*blink, outer = -2*open+5*blink
+  const arch = 3+blink*(23-38*smile)-smile*6
   const upper = () => ctx.bezierCurveTo(-26,arch,15,arch,47,outer)
   if (open>.05) {
     ctx.beginPath()
     ctx.moveTo(-41,inner)
     upper()
-    ctx.bezierCurveTo(43,outer+60*open,-33,inner+74*open,-41,inner)
+    // Both curves converge on the same arc when the eye shuts. Stroke it
+    // before drawing the iris, since canvas restore does not restore paths.
+    ctx.bezierCurveTo(15+28*open,arch+55*open,-26-7*open,arch+61*open,-41,inner)
+    ctx.strokeStyle='#733420'
+    ctx.lineWidth=2.6
+    ctx.stroke()
     ctx.save()
     ctx.clip()
     const white = ctx.createLinearGradient(0,-6,0,40)
@@ -126,20 +131,17 @@ function eye(ctx, side, x, y, blink, smile) {
     white.addColorStop(.48,'#fffdf4')
     ctx.fillStyle = white
     ctx.fillRect(-58,-36,120,106)
-    const ix = -9+x*side, iy=10-y
+    const ix = -5+x*side, iy=11-y
     const iris = ctx.createLinearGradient(0,iy-15,0,iy+34)
     iris.addColorStop(0,'#190e1b')
     iris.addColorStop(.62,'#2d1822')
     iris.addColorStop(1,'#935232')
-    oval(ctx,'#34171d',ix,iy,29,31)
-    oval(ctx,iris,ix,iy,27,29)
-    oval(ctx,'#180f1b',ix,iy,18,22)
-    oval(ctx,'#ffffff',ix-10*side,iy+4.5,6.5,7)
-    oval(ctx,'#ffebcc',ix+10*side,iy+15,3,3)
+    oval(ctx,'#34171d',ix,iy,33,33)
+    oval(ctx,iris,ix,iy,31,31)
+    oval(ctx,'#180f1b',ix,iy,21,23)
+    oval(ctx,'#ffffff',ix-11*side,iy+3,7,7.5)
+    oval(ctx,'#ffebcc',ix+11*side,iy+16,3.5,3.5)
     ctx.restore()
-    ctx.strokeStyle='#733420'
-    ctx.lineWidth=2.6
-    ctx.stroke()
   }
   ctx.fillStyle = '#50221e'
   ctx.beginPath()
@@ -159,7 +161,7 @@ function muzzle(ctx, smile, mouth) {
   ctx.translate(0,52)
   wash(ctx,0,7,40,28,'#df736d80')
   stroke(ctx,'M0 12 Q-2 27 0 42','#8c4740',3.8)
-  const w=36+smile*4, y=57-smile*22-mouth*16
+  const w=36+smile*4, y=48-smile*13-mouth*16
   const base=42+mouth*60
   const lips = new Path2D('M-'+w+' '+y+' Q-10 '+(y-3)+' 0 40 Q10 '+(y-3)+' '+w+' '+y)
   if (mouth>.08) {

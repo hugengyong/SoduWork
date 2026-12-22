@@ -6,6 +6,7 @@ import { RecordSource, SourceField, useBusinessRecords } from '../BusinessRecord
 import { FilterInput } from '../FilterControls.jsx'
 import { useViewportHeight } from '../viewport-height.js'
 import { useAsync, ErrorState, Loading, Icon, Modal, Confirm, toast, SelectMenu } from '../ui.jsx'
+import { animateTreeChange } from '../admin-motion.js'
 import './org-governance.css'
 
 
@@ -25,9 +26,12 @@ function TeamModuleScopeCard({ children }) {
     setBusy(false)
   }
   return <section className="og-scope-card">
+    <div className="og-scope-copy">
+      <b>{tx("客户端「团队」模块可见范围")}</b>
+      <span>{tx("团队看板（成员、负载、安排执行）是管理视角；口径改动实时生效，客户端下次拉取能力时应用。")}</span>
+    </div>
     {children}
-    <div className="og-scope-settings" aria-busy={scope.loading}>
-      <b title={tx("团队看板（成员、负载、安排执行）是管理视角；口径改动实时生效，客户端下次拉取能力时应用。")}>{tx("团队模块可见范围")}</b>
+    <div className="og-scope-settings" aria-busy={busy || scope.loading}>
       {scope.error ? <div className="og-load-error" role="alert">
         {scope.error.message}<button className="btn btn-ghost btn-sm" onClick={scope.reload}>{tx("重试")}</button>
       </div> : <div className="og-scope-seg" role="group" aria-label={tx("团队模块可见范围")}>
@@ -103,7 +107,10 @@ export default function Orgs() {
   const keyword = query.trim().toLowerCase()
   const matchesName = (org) => org.name.toLowerCase().includes(keyword)
   const reload = () => Promise.all([orgs.reload(), users.reload()])
-  const records = useBusinessRecords({ kind: 'orgs', rows: allOrgs.filter(matchesName), reload, canManage: can('org.manage') })
+  const [batchMode, setBatchMode] = useState(false)
+  const managing = can('org.manage') && batchMode
+  const records = useBusinessRecords({ kind: 'orgs', rows: allOrgs.filter(matchesName), reload,
+    canManage: managing, canSelect: () => managing })
   const list = visibleOrgRows(allOrgs, records.matches)
   const { byParent, byId, roots } = buildTree(list)
   const people = (users.data || []).filter(user => byId[user.orgId])
@@ -163,9 +170,9 @@ export default function Orgs() {
           onClick={(event) => { event.stopPropagation(); toggle(org.id) }}>
           <Icon name="chevron" />
         </button> : <span className="og-tree-toggle leaf" aria-hidden="true" />}
-        {records.checkbox(org) || <span className="og-tree-mark"><Icon name="building" /></span>}
+        {(managing && records.checkbox(org)) || <span className="og-tree-mark"><Icon name="building" /></span>}
         <span className="og-tree-name" title={org.name}>{org.name}</span>
-        <RecordSource row={org} />
+        {(managing || org.isArchived || org.dataSource === 'test') && <RecordSource row={org} />}
       </div>
       {childRows.length > 0 && open && <div className="og-tree-children">
         {childRows.map((child) => renderTreeNode(child, depth + 1))}
@@ -185,12 +192,16 @@ export default function Orgs() {
       {tx("直属成员")} · {users.error.message}
       <button className="btn btn-ghost btn-sm" onClick={users.reload}>{tx("重试")}</button>
     </div>}
-    {records.toolbar}
+    <div className="og-record-tools">
+      {records.toolbar}
+      {can('org.manage') && <button type="button" className="btn btn-ghost" aria-pressed={managing}
+        onClick={() => setBatchMode(value => !value)}>{managing ? tx("退出批量管理") : tx("批量管理")}</button>}
+    </div>
 
     <section ref={workspaceRef} className="og-workbench">
-      <aside className="og-directory">
+      <aside className="og-directory" onClickCapture={animateTreeChange}>
         <header>
-          <div><b>{tx("组织树")}</b></div>
+          <div><b>{tx("组织树")}</b><small>{tx("{0} 个顶级部门", [roots.length])}</small></div>
           {getUser()?.isSuper && <button className="btn btn-primary btn-sm og-create-department" onClick={() => setModal({ parentId: '' })}><Icon name="plus" />{tx("新建顶级部门")}</button>}
         </header>
         <div className="og-directory-filter">
@@ -220,6 +231,8 @@ export default function Orgs() {
             </div>
             <div className="og-detail-toolbar">
               <dl className="og-facts">
+                {showMembers && <div><dt>{directMembers.length}</dt><dd>{tx("直属成员")}</dd></div>}
+                <div><dt>{children.length}</dt><dd>{tx("下属部门")}</dd></div>
                 <div><dt>{descendants.size}</dt><dd>{tx("全部下级部门")}</dd></div>
                 {showMembers && <div><dt>{allMemberCount}</dt><dd>{tx("管辖成员")}</dd></div>}
               </dl>
@@ -233,7 +246,7 @@ export default function Orgs() {
           </header>
 
           <section className="og-section">
-            <header><h3>{tx("下属部门")}</h3><span>{children.length}</span></header>
+            <header><div><h3>{tx("下属部门")}</h3><p>{tx("选择部门继续向下查看组织和成员。")}</p></div><span>{children.length}</span></header>
             {children.length === 0 ? <div className="og-section-empty"><Icon name="tree" /><div><b>{tx("暂无下属部门")}</b></div></div>
               : <div className="og-dept-list">{children.map((child) => {
                 const childMembers = memberCounts.get(child.id) || 0
@@ -247,7 +260,7 @@ export default function Orgs() {
           </section>
 
           {showMembers && <section className="og-section og-members">
-            <header><h3>{tx("直属成员")}</h3><span>{directMembers.length}</span></header>
+            <header><div><h3>{tx("直属成员")}</h3><p>{tx("这里只展示直接归属当前部门的成员。")}</p></div><span>{directMembers.length}</span></header>
             {directMembers.length === 0 ? <div className="og-section-empty"><Icon name="users" /><div><b>{tx("暂无直属成员")}</b><span>{tx("可在“用户管理”中调整成员所属部门。")}</span></div></div>
               : <div className="og-member-list">{directMembers.map((user) => {
                 const name = user.displayName || user.username

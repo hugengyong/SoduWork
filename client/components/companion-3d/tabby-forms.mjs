@@ -13,7 +13,7 @@ export function joint(parent, x = 0, y = 0, z = 0) {
 
 // Bake every rigid part of a joint (including gradients and markings) into
 // one indexed mesh. No textures, dynamic geometry or canvas work during poses.
-export function pandaForms(compact) {
+export function tabbyForms(compact) {
   const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })
   // Anchor the fine nap to the undeformed mesh, so it travels with the fur.
   // Fade subpixel detail on small overlays instead of adding transparent shells.
@@ -21,15 +21,16 @@ export function pandaForms(compact) {
   plush.onBeforeCompile = shader => {
     const varying = 'varying vec3 vCoat;\n'
     shader.vertexShader = varying + shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\nvCoat = position * vec3(.24, .125, .24);')
+      '#include <begin_vertex>\nvCoat = position;')
     shader.fragmentShader = varying + shader.fragmentShader.replace('#include <opaque_fragment>', `
-      vec3 grain = fract(floor(vCoat + .38 * vCoat.zxy) * vec3(.1031, .11369, .13787));
+      vec3 fibres = vCoat * vec3(.24, .125, .24);
+      vec3 grain = fract(floor(fibres + .38 * fibres.zxy) * vec3(.1031, .11369, .13787));
       grain += dot(grain, grain.yzx + 19.19);
       float strand = fract((grain.x + grain.y) * grain.z) - .5;
-      float detail = 1. - smoothstep(.7, 2., length(fwidth(vCoat)));
+      float detail = 1. - smoothstep(.7, 2., length(fwidth(fibres)));
       float rim = 1. - max(dot(normalize(vViewPosition), normal), 0.);
-      outgoingLight *= 1. + .18 * detail * strand;
-      outgoingLight += (.038 + .2 * diffuseColor.rgb) * rim * rim;
+      outgoingLight *= 1.015 + .16 * detail * strand;
+      outgoingLight += diffuseColor.rgb * (.092 + .18 * rim * rim);
       #include <opaque_fragment>`)
   }
   const detail = compact ? 1 : 2

@@ -77,7 +77,7 @@
           `<div class='cp-permission-state' id='cpPermissionState' hidden><p id='cpPermissionStatus' role='status'></p>` +
             `<button type='button' id='cpPermissionRetry'>重新检查</button></div>` +
           `<button class='wc-pop-row' data-mode='standard'>` + WorkComposer.icons.shield +
-            `<span><b>默认权限</b><i>敏感操作前先询问</i></span><b class='wc-check'>✓</b></button>` +
+            `<span><b>默认权限</b><i>工作区内处理文件，其他操作先询问</i></span><b class='wc-check'>✓</b></button>` +
           `<button class='wc-pop-row' data-mode='full'>` + WorkComposer.icons.shieldAlert +
             `<span><b>完全访问</b><i>可读写文件、运行命令、访问网络</i></span></button>` +
           `<button class='wc-pop-row' data-mode='readonly'>` + WorkComposer.icons.shield +

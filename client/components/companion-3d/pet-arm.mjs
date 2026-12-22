@@ -6,11 +6,16 @@ import { oval, graphite, silver } from './office-pet-face.mjs'
 // topology, fur colours and the ring samples once. No per-pose geometry rebuild.
 export function otterArm(body, side) {
   const hand = joint(body,0,0)
-  oval(hand,graphite,0,0,0,54,51,47,20)
-  for (let i=-1;i<=1;i++) oval(hand,graphite,i*27,-26+3*Math.abs(i),26,20,27,25,16)
-  oval(hand,graphite,-side*36,5,21,21,29,23,16)
+  oval(hand,graphite,0,0,0,58,56,51,20)
+  // Pads face inward in the neutral pose and rotate out as a single unit.
+  oval(hand,0xffa39c,0,5,49,27,21,6,14)
+  for (let i=-1;i<=1;i++) {
+    const y = -40+Math.abs(i)*9
+    oval(hand,graphite,i*32,y,9,23,29,37,16)
+    oval(hand,0xffb6ac,i*29,y-6,45,11,14,6,12)
+  }
 
-  return sweep(body,side,hand,new Vector3(side*177,419,59))
+  return sweep(body,side,hand,new Vector3(side*176,391,67))
 }
 
 export function shirtSleeve(body,side,hand,suit,cuff) {
@@ -58,7 +63,7 @@ function sweep(body,side,hand,shoulder,suit,cuff) {
   })
   for (const [i,{s}] of rings.entries()) {
     if (suit) tint.copy(s<.783 ? fur : dark).multiplyScalar(rings[i].shade ?? 1)
-    else tint.copy(fur).lerp(dark,MathUtils.smoothstep(s,.57,.97))
+    else tint.copy(fur).lerp(dark,MathUtils.smoothstep(s,.38,.93))
     for (let j=0;j<cols;j++) color.setXYZ(i*cols+j,tint.r,tint.g,tint.b)
   }
   const elbow = joint(body,0,0)

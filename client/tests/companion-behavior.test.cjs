@@ -56,7 +56,8 @@ function fixture({ id = 'tianqing', preview = false, prefs = {}, reduced = false
 
 test('all animated companions turn as far on desktop as in a larger preview, without oversteering', async () => {
   const ids = ['soduwork-signature', 'red-panda', 'basketball-chick', 'office-hamster',
-    'tianqing', 'yaochuan', 'silver-boy', 'silver-girl'];
+    'tianqing', 'yaochuan', 'silver-boy', 'silver-girl',
+    'pixel-courier', 'pixel-coder', 'pixel-bot', 'pixel-fox'];
   for (const id of ids) {
     const desk = fixture({ id });
     const preview = fixture({ id, preview: true });
@@ -332,7 +333,7 @@ test('a stale input reply after a local click, repeated syncs and a keypress whi
 });
 
 test('static, disabled and disposed companions never read input and stale replies cannot restart sampling', async () => {
-  const still = fixture({ id: 'jade-orb' });
+  const still = fixture({ id: 'mint-mailbox' });
   still.behavior.click();
   assert.equal(still.handlers.size, 0);
   assert.deepEqual(still.delays(), []);
@@ -397,5 +398,5 @@ test('reserved mouth input is clamped, stops on drag and cannot pin a failed or 
   f.actor.accepts = false;
   assert.equal(f.behavior.speech(true, 0.2), false);
   assert.deepEqual(f.delays(), [0]);
-  assert.equal(fixture({ id: 'jade-orb' }).behavior.speech(true, 1), false);
+  assert.equal(fixture({ id: 'moonlight-box' }).behavior.speech(true, 1), false);
 });

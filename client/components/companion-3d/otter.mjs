@@ -1,6 +1,6 @@
 // All distances are local to the torso. Y is up, +Z is the front of the coat.
 import * as T from './vendor/three.module.min.mjs'
-import { batch, box, cord, joint, loft } from './tianqing/Body.mjs'
+import { batch, box, joint, loft } from './tianqing/Body.mjs'
 import { profile } from './tianqing/Surface.mjs'
 import { makeOtterHead, oval, graphite, silver, teal } from './office-pet-face.mjs'
 import { otterArm } from './pet-arm.mjs'
@@ -17,7 +17,7 @@ function coat(body) {
   const rows = [
     [24,1,1,0], [35,81,83,2], [77,149,145,5], [135,196,183,9],
     [218,226,210,13], [284,228,212,10], [373,209,192,6],
-    [446,177,158,1], [499,124,119,0], [531,58,58,0], [538,1,1,0]
+    [446,188,159,1], [499,152,133,0], [530,79,68,0], [552,1,1,0]
   ]
   const n = body.userData.compact ? 29 : 60
   const surface = loft(body, silver, Array.from({length:n+1}, (_,i) => profile(rows, i/n)), { steps: 92 })
@@ -29,7 +29,7 @@ function coat(body) {
     const oval = (x/(155 - 0.18*(y-250)))**2 + ((y-253)/197)**2
     const patch = (1-smoothstep(oval, 0.51, 1.45))*smoothstep(z, 0, 128)
     tint.set(silver).lerp(cream, patch)
-      .multiplyScalar(1 - 0.31*smoothstep(y, 402, 507) - 0.11*(1-smoothstep(y, 37, 117)))
+      .multiplyScalar(1 - 0.46*smoothstep(y, 363, 481) - 0.17*(1-smoothstep(y, 37, 117)))
     color.setXYZ(i, tint.r, tint.g, tint.b)
   }
 }
@@ -63,6 +63,35 @@ function taperedTail(body) {
   return tail
 }
 
+// Sweep the straps along the chest with the broad side of the ribbon facing
+// outwards. A narrow woven border catches the light on the curved edges.
+function strap(body, side) {
+  const path = new T.CatmullRomCurve3([
+    [20,421,-149],[100,466,-90],[129,482,28],[108,430,142],
+    [94,362,185],[112,309,196],[162,268,158],[215,240,67],[201,240,-81],[20,256,-140]
+  ].map(([x,y,z]) => new T.Vector3(side*x,y,z)))
+  const n = body.userData.compact ? 26 : 46
+  const frames = Array.from({ length: n+1 }, (_,i) => {
+    const p = path.getPoint(i/n)
+    const t = path.getTangent(i/n)
+    const outward = new T.Vector3(p.x,p.y-286,p.z)
+    const width = new T.Vector3().crossVectors(t,outward).normalize()
+    const normal = new T.Vector3().crossVectors(width,t)
+    return { p, width, normal }
+  })
+  loft(body,teal,frames.map((_,i) => [i,1,1]),{
+    steps:24,
+    shape(v,a,i) {
+      const {p,width,normal} = frames[i]
+      const band = 31*sin(a), depth = 15*cos(a)
+      v[0] = p.x + width.x*band + normal.x*depth
+      v[1] = p.y + width.y*band + normal.y*depth
+      v[2] = p.z + width.z*band + normal.z*depth
+      v[3] = .75+.29*cos(a)+.32*smoothstep(abs(sin(a)),.72,.84)
+    }
+  })
+}
+
 function backpack(body) {
   const bag = joint(body,-114,338,-132)
   box(bag,0x12877e,[314,332,223],67,[0,0,0])
@@ -77,23 +106,24 @@ function backpack(body) {
     box(pencil,0xfff3c7,[18,11,18],4,[0,33,0])
   }
   for (const s of [-1,1]) {
-    cord(body,teal,20,[[s*20,421,-149],[s*120,465,-116],[s*152,493,12],[s*125,437,134],
-      [s*108,353,182],[s*159,297,160],[s*210,246,54],[s*195,240,-81],[s*20,256,-140]])
-    const buckle = joint(body,s*115,403,158)
-    buckle.rotation.set(-.51,.45*s,-.2*s,'YXZ')
-    box(buckle,pine,[52,23,41],10,[0,0,0])
-    box(buckle,mint,[38,8,9],4,[0,0,20])
+    strap(body,s)
+    const buckle = joint(body,s*97,383,176)
+    buckle.rotation.set(-.46,.4*s,-.16*s,'YXZ')
+    box(buckle,pine,[67,29,39],10,[0,0,0])
+    box(buckle,mint,[48,10,11],5,[0,0,22])
   }
-  oval(body,pine,0,326,216,52,52,20,22)
-  oval(body,mint,0,326,233,41,41,12,22)
-  oval(body,0x20b3ae,0,326,241,25,25,8,18)
+  // Attach the chest clasp to both padded straps.
+  box(body,pine,[182,29,24],12,[0,329,204])
+  oval(body,pine,0,329,216,43,43,17,20)
+  oval(body,0xffbd5a,0,329,230,34,34,11,18)
+  oval(body,0xffea9b,-8,340,240,12,7,3,10)
 }
 
 function hindPaw(body, side) {
   const leg = joint(body,side*112,116)
   oval(leg, silver,0,-29,0,80,78,89,27)
-  oval(leg, graphite,0,-75,38,73,38,85,25)
-  for (let i=-1;i<=1;i++) oval(leg,graphite,i*35,-76,95-abs(i)*7,25,30,35,16)
+  oval(leg, graphite,0,-71,46,77,44,89,20)
+  for (let i=-1;i<=1;i++) oval(leg,graphite,i*36,-75,104-abs(i)*9,30,36,40,16)
   return leg
 }
 
@@ -117,8 +147,8 @@ function clipboard(body) {
   const stylus = joint(desk,0,0)
   stylus.name = 'otter-nib'
   loft(stylus,0x29344c,[[0,1,1],[5,4,4],[27,10,10]],{steps:26})
-  loft(stylus,0xff9f27,[[24,10,10],[26,12,12],[204,12,12],[213,9,9],[216,1,1]],{steps:32})
-  loft(stylus,0xffedba,[[175,12.5,12.5],[191,12.5,12.5]],{steps:28})
+  loft(stylus,0xffa32d,[[24,10,10],[26,15,15],[240,15,15],[249,10,10],[253,1,1]],{steps:32})
+  loft(stylus,0xffedba,[[199,15.5,15.5],[214,15.5,15.5]],{steps:28})
   return { desk, stylus }
 }
 
@@ -135,6 +165,22 @@ export class Otter {
     Object.assign(this,makeOtterHead(body),clipboard(body))
     this.limbs = [-1,1].map(side => ({ side, leg: hindPaw(body,side), ...otterArm(body,side) }))
     const material = new T.MeshStandardMaterial({vertexColors:true,roughness:.75,side:T.DoubleSide})
+    // Soft rim light and a very fine, mesh-anchored coat. A sub-pixel fade
+    // keeps the surface stable when the live overlay moves across the screen.
+    material.onBeforeCompile = shader => {
+      const varying = 'varying vec3 vFibre;\n'
+      shader.vertexShader = varying + shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nvFibre = position * vec3(.22,.13,.22);')
+      shader.fragmentShader = varying + shader.fragmentShader.replace('#include <opaque_fragment>', `
+        vec3 grain = fract(floor(vFibre + .28 * vFibre.zxy) * vec3(.1031,.11369,.13787));
+        grain += dot(grain, grain.yzx + 19.19);
+        float strand = fract((grain.x + grain.y) * grain.z) - .5;
+        float detail = 1. - smoothstep(.6, 1.9, length(fwidth(vFibre)));
+        float rim = 1. - max(dot(normalize(vViewPosition), normal), 0.);
+        outgoingLight *= 1.04 + .12 * detail * strand;
+        outgoingLight += diffuseColor.rgb * (.05 + .22 * rim * rim);
+        #include <opaque_fragment>`)
+    }
     batch(root,material)
     for (const {arm} of this.limbs) {
       arm.material = material
@@ -159,7 +205,7 @@ export class Otter {
     const ease = fold*(.93+.07*breath)
     const turn = .11+.23*fold+.17*work
     const y = lerp(lookY,-.86,work)*(1-sleep)
-    const x = lerp(lookX,-.22+.28*focus,work)*(1-sleep)
+    const x = lerp(lookX,-.19+.25*focus,work)*(1-sleep)
     this.blinkIn -= dt
     if (this.blinkIn<-.18) this.blinkIn = 2.4+Math.random()*2
     const blink = max(sleep,cheer,1-abs(this.blinkIn+.09)/.09)
@@ -170,9 +216,9 @@ export class Otter {
     this.body.scale.set(1+.073*fold,1-.114*fold-.025*settle,1+.053*fold)
     this.body.rotation.y = turn+.08*x*(1-work)+.017*sin(t)*(1-work)
     this.head.scale.set(1-.041*ease,1+.056*fold,1)
-    this.head.position.set(11*ease,694+5*breath-24*sleep-28*ease+work*3*sin(t*13),24+19*fold+38*sleep)
+    this.head.position.set(11*ease,667+5*breath-36*sleep-28*ease+work*3*sin(t*13),45+25*fold+52*sleep)
     const follow = (1-work)*(1-sleep)
-    this.head.rotation.set(damp(this.head.rotation.x,-.18*y-pointerPitch(lookY, follow, .065)+.31*sleep+.018*breath+.16*settle+.05*ease+.20*work,11,dt),
+    this.head.rotation.set(damp(this.head.rotation.x,-.18*y-pointerPitch(lookY, follow, .065)+.31*sleep+.018*breath+.16*settle+.05*ease+.11*work,11,dt),
       damp(this.head.rotation.y,.32*x+.07*follow*lookX+.038*sin(t*1.6)-.47*turn+.04*ease,10,dt),
       damp(this.head.rotation.z,.076*ready*step-.17*sleep+.14*smile+.13*lift+work*.04*focus
         -.12*ease+fold*.025*breath,8,dt))
@@ -183,15 +229,15 @@ export class Otter {
     const unfold = smoothstep(work,.21,.97)
     desk.visible = unfold>.015
     desk.scale.setScalar(max(.001,unfold))
-    desk.position.y = 281+7*focus
-    desk.rotation.set(1.06+.027*focus,-.08,-.08+.03*breath,'YXZ')
+    desk.position.y = 241+7*focus
+    desk.rotation.set(.9+.027*focus,-.08,-.08+.03*breath,'YXZ')
     // Lift between short strokes. The point stays on the paper when writing.
     const liftPen = 18*smoothstep(sin(t*4.2),.53,.99)
     stylus.position.set(-14 + 50*focus + 6*sin(t*17),12+15*sin(t*13),-20-liftPen)
-    nibAxis.set(-.79, .26+.095*sin(t*8), -.67).normalize()
+    nibAxis.set(-.69, .09+.08*sin(t*8), -.89).normalize()
     stylus.quaternion.setFromUnitVectors(up,nibAxis)
-    grip.copy(stylus.position).addScaledVector(nibAxis,117)
-    support.set(209,-35,35)
+    grip.copy(stylus.position).addScaledVector(nibAxis,96)
+    support.set(190,-30,26)
     const reach = smoothstep(work,0,.65)
     // During the reveal, let both paws follow the expanding edges.
     grip.x = lerp(-67,grip.x,unfold)
@@ -205,17 +251,18 @@ export class Otter {
       const raise = max(.76*lift,greeting)*(1-work)
       const beat = sin(t*13)*greeting
       const wrist = left?grip:support
-      const hx = lerp(225+5*breath,left?51:43,fold)
-      const hy = lerp(207,left?249:210,fold)+5*breath
+      const hx = lerp(225+5*breath,left?55:53,fold)
+      const hy = lerp(207,left?252:217,fold)+5*breath-22*sleep
       bend(
         side*lerp(lerp(213,198,fold)+raise*(84+15*beat)+12*salute,left?211:253,work),
         lerp(311+3*breath-15*fold+138*raise+39*salute,left?353+12*focus:251,work),
         lerp(91+70*fold+33*raise+30*salute,left?216:185,work),
-        lerp(side*(lerp(hx,333+35*beat,raise)+22*salute),wrist.x,reach),
+        lerp(side*(lerp(hx,339+19*beat,raise)+22*salute),wrist.x,reach),
         lerp(lerp(hy,573-84*lift+17*beat,raise)+118*salute,wrist.y,reach),
         lerp(lerp(88,242,fold)+164*raise+107*salute,wrist.z,reach))
-      hand.rotation.set(lerp(-.34*fold,left ? .32 : -1.3,reach),-side*.27*fold,
-        side*lerp(-.18-1.03*fold+.48*raise+beat*.16,-.65,work))
+      hand.rotation.set(lerp(-.26*fold, left ? .26 : -.47,reach),
+        side*lerp(-2.84*(1-raise),left ? -2.6 : -2.93,work),
+        side*lerp(-.17-1.03*fold+2.64*raise+beat*.19,-.65,work),'ZXY')
       leg.position.set(side*(112+32*fold),116+4*fold,7+(left?120:132)*fold)
       leg.rotation.set(-.48*fold+.53*lift+ready*side*.31*step-.56*jump,side*(.19+.43*fold),fold*side*.12)
     }
