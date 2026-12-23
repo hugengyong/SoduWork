@@ -135,7 +135,7 @@ async function run() {
   assert.equal(await js('document.querySelectorAll("[data-chat-dragging],.is-drop-target,.is-drop-before").length'), 0);
   report.cases.push('real DOM drag handlers move/reorder between project, pinned and recent; no duplicates or accidental navigation');
   await delay(350);
-  await js('row("chat-3").querySelector(".ws-chat-move").click()');
+  await js('row("chat-3").querySelector(".ws-chat-more").click();row("chat-3").querySelector(".ws-chat-move").click()');
   await until('!!document.querySelector(".ws-project-move-dialog[open]")');
   await js('document.querySelector("[data-move-to=\\""+firstProject+"\\"]").click()');
   assert.equal(await js('row("chat-3").closest(".ws-project").dataset.projectId'), await js('firstProject'));
@@ -205,7 +205,7 @@ async function run() {
     iconState.recordAppChat('local:fallback','无图应用',{id:'chat-4',title:'无图对话'},'https://example.invalid/icon.png');
     window.iconGroups=iconState.get().projects;WorkspaceShell.setChats(${JSON.stringify(rows)});`);
   await delay(350); // Let the prior drag's deliberate click-suppression window expire.
-  await js('row("chat-3").querySelector(".ws-chat-move").click()');
+  await js('row("chat-3").querySelector(".ws-chat-more").click();row("chat-3").querySelector(".ws-chat-move").click()');
   await until('!!document.querySelector(".ws-project-move-dialog[open]")');
   await until('document.querySelector(".ws-move-option>img")?.naturalWidth>0');
   const icons = await js(`iconGroups.map(p=>{const option=[...document.querySelectorAll('[data-move-to]')].find(el=>el.dataset.moveTo===p.id),image=option.querySelector('img'),head=[...document.querySelectorAll('.ws-project')].find(el=>el.dataset.projectId===p.id).querySelector('.ws-project-toggle');
@@ -464,7 +464,7 @@ async function run() {
   await createProject('聊天中创建', true);
   assert.equal(await js('opens.length'), 0, 'creating a project during a conversation does not leave that conversation');
   await js('WorkspaceShell.activeChatId=""');
-  await js('row("chat-4").querySelector(".ws-chat-move").click()');
+  await js('row("chat-4").querySelector(".ws-chat-more").click();row("chat-4").querySelector(".ws-chat-move").click()');
   await until('!!document.querySelector(".ws-project-move-dialog[open]")');
   await js('[...document.querySelectorAll(".ws-move-option")].pop().click()');
   await until('!!document.querySelector(".ws-project-dialog[open]")');

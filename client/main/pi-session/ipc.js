@@ -34,6 +34,8 @@ const OPEN_TIMEOUT_MS = 45000;
 const _streamTransport = eventPublication.createStreamScheduler((context, touched, snapshot) =>
   _publish(context.BrowserWindow, context.handle, touched, snapshot));
 const _releaseTimers = new Map();
+const _releasedPreviewRefs = new WeakMap();
+const RECENT_HISTORY_PREVIEWS = 2;
 const _wired = new WeakMap();
 const RELEASE_GRACE_MS = 5 * 60 * 1000;
 const { entryContextPrompts: _entryContextPrompts, awaitOpen: _awaitBounded,
@@ -138,22 +140,47 @@ function _isActive(handle) {
 }
 
 function _clearRelease(ref) {
-  const timer = _releaseTimers.get(ref);
-  if (timer) clearTimeout(timer);
+  const pending = _releaseTimers.get(ref);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  pending.previews?.delete(ref);
   _releaseTimers.delete(ref);
 }
 
-function _scheduleRelease(handle) {
+function _scheduleRelease(handle, owner) {
   if (!handle || !handle.detached || _isActive(handle) || _releaseTimers.has(handle.ref)) return;
   const timer = setTimeout(() => {
-    _releaseTimers.delete(handle.ref);
+    _clearRelease(handle.ref);
     if (handle.detached && !_isActive(handle) && runtimeSession.get(handle.ref) === handle) {
       artifactRuntime.closeRef(handle.ref);
       handle.close();
     }
   }, RELEASE_GRACE_MS);
   if (timer && typeof timer.unref === 'function') timer.unref();
-  _releaseTimers.set(handle.ref, timer);
+  const pending = { timer };
+  _releaseTimers.set(handle.ref, pending);
+  // A sidebar preview has a fresh ref on every open, even for the same chat.
+  // Keep a short handoff window without pinning every page and its watchers
+  // for the full reconnect grace period used by executable sessions.
+  if (!owner || !_canTrimPreview(handle)) return;
+  let previews = _releasedPreviewRefs.get(owner);
+  if (!previews) _releasedPreviewRefs.set(owner, previews = new Set());
+  pending.previews = previews;
+  previews.add(handle.ref);
+  while (previews.size > RECENT_HISTORY_PREVIEWS) {
+    const ref = previews.values().next().value;
+    previews.delete(ref);
+    const old = runtimeSession.get(ref);
+    // A tab may have started an HTML or media server after navigation.
+    if (!_canTrimPreview(old) || _isActive(old)) continue;
+    _discardRenderer(old);
+    void old.close();
+  }
+}
+
+function _canTrimPreview(handle) {
+  return handle?.historyPreview === true && handle.localReplica === true && handle.readOnly === true &&
+    handle.detached && !handle.attachedWindow && !artifactRuntime.hasPreview(handle.ref);
 }
 
 function _wire(BrowserWindow, handle) {
@@ -212,11 +239,12 @@ function _unwatchOwner(handle, nextWindow) {
 function _detach(handle) {
   if (!handle) return;
   _publicationQueue.flush(handle.ref);
+  const owner = handle.attachedWindow;
   _unwatchOwner(handle);
   _uiWindow.reset(handle);
   handle.detached = true;
   handle.attachedWindow = null;
-  _scheduleRelease(handle);
+  _scheduleRelease(handle, owner);
 }
 
 function _attach(handle, win) {
@@ -2123,7 +2151,7 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
     _streamTransport.clear();
     _companionActivity?.dispose();
     _companionActivity = null;
-    _releaseTimers.forEach((t) => clearTimeout(t));
+    _releaseTimers.forEach(({ timer }) => clearTimeout(timer));
     _releaseTimers.clear();
     session.list().forEach(_unwatchOwner);
     artifactRuntime.closeAll();

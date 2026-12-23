@@ -1187,6 +1187,13 @@ async function action(session, ref, artifactId, rawAction, deps) {
   return { ok: false, reason: '不支持这个成果动作' };
 }
 
+function hasPreview(ref) {
+  const value = String(ref || '');
+  for (const key of PENDING.keys()) if (key.startsWith(value + ':')) return true;
+  for (const record of RECORDS.values()) if (record.ref === value) return true;
+  return false;
+}
+
 function closeRef(ref) {
   const value = String(ref || '');
   for (const key of PENDING.keys()) if (key.startsWith(value + ':')) PENDING.delete(key);
@@ -1247,6 +1254,7 @@ module.exports = {
   previewInput,
   previewLocation,
   action,
+  hasPreview,
   closeRef,
   closeAll,
   _candidate: candidate,

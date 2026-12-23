@@ -1026,15 +1026,45 @@ test('display placement does not reconcile native aliases without an authenticat
 });
 
 
+function chatButton(id) {
+  const classes = new Set(), attributes = {};
+  return { dataset: { chatId: id }, attributes,
+    classList: { contains: name => classes.has(name), toggle(name, on) { if (on) classes.add(name); else classes.delete(name); } },
+    setAttribute(name, value) { attributes[name] = value; } };
+}
+
+test('cloud selection scans once, respects local copy order and drops stale aliases', async () => {
+  const copies = Array.from({ length: 40 }, (_, i) => ({ id: 'copy-' + i, displayCloudSourceId: 'source-' + i }));
+  const f = fixture('user-a', { local: true, history: async () => ({
+    ok: true, chats: copies, localCatalog: { workspace: 'profile-one', revision: 1, items: copies.map(({ id }) => ({ id })) },
+  }) });
+  await f.api.refreshLocalHistory();
+  let reads = 0;
+  const remote = { get id() { reads++; return 'remote'; }, cloud: true, historyAliasIds: ['source-1', 'source-0'] };
+  f.ctx.chatItems = [...copies, remote];
+  const button = chatButton('remote');
+  const buttons = [button, ...copies.map(row => chatButton(row.id))];
+  f.ctx.root = { querySelectorAll: () => buttons };
+  f.ctx.active = 'create';
+  f.api.setActiveChat('copy-0');
+  assert.equal(button.attributes['aria-current'], 'page');
+  assert.ok(reads <= 4, 'a cloud row should not be searched once per sidebar button');
+  f.api.setActiveChat('copy-1');
+  assert.equal(button.attributes['aria-current'], 'false');
+  remote.historyAliasIds = ['source-1'];
+  f.api.setActiveChat('source-1');
+  assert.equal(button.attributes['aria-current'], 'page');
+  remote.historyAliasIds = [];
+  f.api.setActiveChat('copy-1');
+  assert.equal(button.attributes['aria-current'], 'false');
+});
+
 test('a displayed account representative follows only its verified native active selection', async () => {
   const f=localFixture('',2);await f.api.refreshConversationHistory();await tick();await f.switch('user-a');
   const row={id:'acct-owned',accountProjection:true,accountConversation:true,sourceClientId:'device-a',
     sourceSessionId:'saved-0',displayNativeId:'saved-0',at:100};
   const pending=f.ctx.historyLoad;f.remote[0]({ok:true,chats:[row,{...row,id:'acct-foreign',sourceClientId:'foreign',displayNativeId:undefined}]});await pending;
-  const button=id=>{const classes=new Set(),attributes={};return{dataset:{chatId:id},attributes,
-    classList:{contains:name=>classes.has(name),toggle(name,on){if(on)classes.add(name);else classes.delete(name)}},
-    setAttribute(name,value){attributes[name]=value}}};
-  const owned=button(row.id),foreign=button('acct-foreign');
+  const owned=chatButton(row.id),foreign=chatButton('acct-foreign');
   f.ctx.root={querySelectorAll:()=>[owned,foreign]};f.ctx.active='create';
   f.api.setActiveChat('saved-0');
   assert.equal(owned.classList.contains('is-active'),true,'The retained account representative highlights the opened native session');
