@@ -374,7 +374,7 @@ function openDeskWindow(payload, sourceWin) {
   const restored = _geom.restore(saved, spec);
   const bounds = restored || _geom.initial(spec, sourceWin, [..._workWindows.values()]);
   const limits = _geom.limits(spec, bounds);
-  const rendererDirectory = rendererRoot(), titlebarOptions = _workspaceTitlebar.windowOptions(rendererDirectory);
+  const rendererDirectory = rendererRoot(), titlebarOptions = _workspaceTitlebar.windowOptions(rendererDirectory, panel);
   const win = new BrowserWindow({
     ...bounds,
     minWidth: limits.minWidth,
@@ -719,7 +719,11 @@ if (!gotTheLock) {
   });
 
   _fileOpen.fromCommand(process.argv, process.cwd());
-  app.whenReady().then(() => {
+  // Finish any legacy header replacements before the first catalog snapshot.
+  // Bound the startup pass; remaining files can be handled on a later launch.
+  const compact = require('./main/conversation/runtime-segments')
+    .compactHistory(app, { budgetMs: 2500 }).catch(() => {});
+  Promise.all([app.whenReady(), compact]).then(() => {
     if (!_linuxStartup.showRecovery({ app, BrowserWindow, safeStorage, onUnlock: startDesktop })) startDesktop();
     if (!app.isPackaged && process.env.SODUWORK_SOURCE_SESSION === '1' && process.env.SODUWORK_USER_DATA) {
       require('./main/source-workspace-activation.cjs').listen(app, () => {

@@ -113,27 +113,61 @@
       return messageAt >= sentAt;
     });
   }
-  // A device page holds text only. Local media needs the same view-only
-  // archive handle as the explicit details action, never a continuation.
-  let mediaRequest;
-  function requestDeviceMedia(list) {
-    const ref = ctx._ref;
-    if (!ref || mediaRequest?.ref === ref || !ctx._snap.devicePage ||
-        !ctx._snap.execution?.canContinueOnDevice || !ctx._ensure ||
-        !list.querySelector('.nmsg.ai .noutput-gallery [data-media-diagnostic="pending"]')) return;
-    const request = mediaRequest = { ref };
-    const owner = ctx._draftOwnerScope?.(), epoch = ctx._viewEpoch;
-    const current = () => mediaRequest === request && ctx._ref === ref && ctx._viewEpoch === epoch &&
-      ctx._draftOwnerScope?.() === owner && ctx._snap?.devicePage;
-    global.requestAnimationFrame(async () => {
-      if (!current()) return;
-      if (!document.documentElement.classList.contains('soduwork-auth-pending') &&
-          await ctx._ensure(ctx._sessionId, ref)) return;
+  // The fast device page is text only. A single authorized view (never a
+  // continuation) restores this conversation's tools, attachments and files.
+  let detailRequest;
+  function clearDetailRequest() {
+    detailRequest?.observer?.disconnect();
+    detailRequest = null;
+  }
+  function requestDeviceDetails(list, visibleMessages) {
+    const ref = ctx._ref, id = ctx._sessionId, snap = ctx._snap;
+    if (!ref || !id || !ctx._ensure || !snap.devicePage || snap.execution?.canContinueOnDevice !== true ||
+        snap.workOnly || snap.openBlocked || detailRequest?.current()) return;
+    // Older text-only checkpoints have no snapshot flag. A filename is a
+    // reason to ask the host, never authority to display or open that path.
+    if (!snap.historyDetailsDeferred && !snap.hasArchivedOutputs &&
+        !list.querySelector('.nmsg.ai .noutput-gallery [data-media-diagnostic="pending"]') &&
+        !visibleMessages.some(({message}) => message.attachments?.length || message.role === 'assistant' &&
+          (message.blocks || [message]).some(block => block.text?.match(/\.[a-z0-9]{1,10}\b/gi)
+            ?.some(extension => global.ChatNamedDeliverables?.kindOf('file' + extension))))) return;
+    clearDetailRequest();
+    const owner = ctx._draftOwnerScope?.(), epoch = ctx._viewEpoch, scope = ctx._draftScopeEpoch;
+    const current = () => detailRequest === request && ctx._ref === ref && ctx._sessionId === id &&
+      ctx._viewEpoch === epoch && ctx._draftScopeEpoch === scope && ctx._draftOwnerScope?.() === owner &&
+      ctx._snap?.devicePage && ctx._snap.execution?.canContinueOnDevice === true && !ctx._snap.openBlocked;
+    const request = detailRequest = { current };
+    const load = async () => {
+      if (!current() || list.isConnected === false) return;
+      const root = document.documentElement;
+      if (root.classList.contains('soduwork-auth-pending')) {
+        request.observer = new global.MutationObserver(() => {
+          if (root.classList.contains('soduwork-auth-pending')) return;
+          request.observer.disconnect();
+          if (current()) void load();
+        });
+        request.observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+        return;
+      }
+      try { if (await ctx._ensure(id, ref, { backgroundDetails: true })) return; }
+      catch (_) { /* Keep the readable page and offer one explicit retry. */ }
       if (current()) { request.failed = true; _render(); }
+    };
+    // Let text and the initial reading position paint before any archive IPC.
+    // A hidden conversation must not wake when the sidebar preloads its text.
+    global.requestAnimationFrame(() => {
+      if (!current()) return;
+      if (!global.IntersectionObserver) return load();
+      request.observer = new global.IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        request.observer.disconnect();
+        void load();
+      }, { rootMargin: '240px' });
+      request.observer.observe(list);
     });
   }
   function reset() {
-    mediaRequest = null;
+    clearDetailRequest();
     global.SoduWorkReadAloud?.stop();
     global.ChatToolDetails?.reset(ctx);
     global.ChatCrew?.close?.();
@@ -843,11 +877,7 @@
     if (messageStart > 0 || history.truncated) {
       parts.push('<span hidden data-chat-node="history-older" data-load-older></span>');
     }
-    if (ctx._snap.devicePage && ctx._ref && (ctx._snap.execution?.canContinueOnDevice || ctx._snap.historyRecovery?.bodyMissing)) {
-      const label = ctx._snap.historyRecovery?.bodyMissing ? '加载原始记录' : '加载工具记录和附件';
-      parts.push('<button type="button" class="sw-btn nchat-history-gap" data-chat-node="device-details" data-device-details>' +
-        ctx.esc(uiText(label)) + '</button>');
-    }
+    if (!ctx._snap.devicePage && detailRequest) clearDetailRequest();
     if (history.toolPageBefore && global.ChatToolDetails) parts.push(global.ChatToolDetails.earlierButton(ctx._snap));
     const goalMode = ctx._sessionOptions.intent === 'goal' || ctx._sessionOptions.mode === 'goal';
     const snapshotTools = (ctx._snap && ctx._snap.tools) || [];
@@ -869,7 +899,9 @@
     const savedRecoveryEnded = st === 'idle' && ctx._snap.localReplica && !busy &&
       !ctx._snap.historyRecovery?.incomplete && !ctx._snap.historyRecovery?.reasonCode &&
       !(history.messageEnd < history.totalMessages) && endedReasoningRecovery(ctx._snap, allMessages.length - 1);
-    const outputIncomplete = (st === 'incomplete' || savedRecoveryEnded) && !execution.running && !quotaBlocked;
+    // Until the follow-up is echoed, the snapshot still describes the previous turn.
+    const outputIncomplete = (st === 'incomplete' || savedRecoveryEnded) &&
+      !ctx._pending && !execution.running && !quotaBlocked;
     const runtimeFailed = st === 'failed' || st === 'unreachable' || st === 'no-output' || outputIncomplete;
     const failed = !quotaBlocked && (runtimeFailed || budgetStopped || quality.phase === 'blocked');
     const finalReplies = _finalReplyIndexes(allMessages, allTools, !ctx._pending && !execution.running && !qualityBusy && !paused && !failed &&
@@ -1241,8 +1273,13 @@
       '[data-task-stream] .ntool.open[data-dks-node], [data-task-stream] .nthink[data-dks-user-open]'))
       .map(node => [node.closest('[data-task-stream]').dataset.taskStream, node.dataset.dksNode,
         node.classList.contains('open'), node.classList.contains('is-live')]);
+    const detailsFailed = detailRequest?.failed && detailRequest.current();
+    if (ctx._snap.devicePage && ctx._ref && (detailsFailed || ctx._snap.historyRecovery?.bodyMissing)) {
+      parts.push('<div data-chat-node="device-details"><button type="button" class="sw-btn sw-btn-subtle" data-device-details>' +
+        ctx.esc(uiText(detailsFailed ? '重试' : '加载原始记录')) + '</button></div>');
+    }
     const historyIndexLoading = ctx._snap.localReplica === true && ctx._outAt === '' && typeof ctx._api?.()?.outputs === 'function' &&
-      (!ctx._snap.devicePage || (ctx._snap.execution?.canContinueOnDevice && !(mediaRequest?.ref === ctx._ref && mediaRequest?.failed)));
+      (!ctx._snap.devicePage || (ctx._snap.execution?.canContinueOnDevice && !detailsFailed));
     if (historyIndexLoading && ctx._snap.hasArchivedOutputs && !ctx._outs?.length)
       parts.push('<div class="nhistory-outputs-loading" data-chat-node="history-outputs-loading" role="status" aria-label="' +
         ctx.esc(uiText('正在读取成果…')) + '"><span aria-hidden="true"></span></div>');
@@ -1323,7 +1360,7 @@
       ConversationAttachments.hydrateMessageImages(list, { ref: ctx._ref, api: ctx._api() });
     }
     global.ChatMedia?.hydrate(list);
-    if (historyIndexLoading && ctx._snap.devicePage) requestDeviceMedia(list);
+    if (ctx._snap.devicePage) requestDeviceDetails(list, visibleMessages);
     if (global.ChatOutputLinks) {
       ChatOutputLinks.hydrateImages(list, ctx._outs || [], { ref: ctx._ref, api: ctx._api() });
       ChatOutputLinks.hydrateVideos(list, ctx._outs || [], { ref: ctx._ref, api: ctx._api() });

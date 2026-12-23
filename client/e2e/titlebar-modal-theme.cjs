@@ -421,7 +421,9 @@ async function verifySkinPicker() {
   if (!mac) {
     await js(`applyFontScale('large');
       SoduWorkI18n.setLocale('ja-JP');void 0`);
-    win.setContentSize(360, 760);
+    // At 175% Windows scaling the offscreen frame can round 360 DIPs up to
+    // 362 CSS pixels. Keep the fixture inside the same compact breakpoint.
+    win.setContentSize(358, 760);
     await until(() => js('innerWidth <= 361'), 'compact window');
     assert.equal(await js("document.querySelector('.wm-flow').getBoundingClientRect().width === innerWidth"), true);
     await js("document.querySelector('#visualStyleSeg [data-style=minimal]').click()");
@@ -450,7 +452,7 @@ app.whenReady().then(async () => {
   const titlebar = require('../main/workspace-titlebar.cjs').create({
     app: { getAppPath: () => temp }, getRendererRoot: () => client, ipcMain, BrowserWindow, Menu,
   });
-  const options = titlebar.windowOptions(client);
+  const options = titlebar.windowOptions(client, 'workspace');
   win = new BrowserWindow({ width: 1200, height: 850, show: false, ...options,
     webPreferences: { preload: path.join(client, 'preload.js'), offscreen: !mac, contextIsolation: true,
       nodeIntegration: false, backgroundThrottling: false } });

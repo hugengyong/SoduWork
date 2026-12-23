@@ -8,7 +8,7 @@ function fixture(outputs) {
   const timers = new Map(), requests = [], events = new Map();
   const ctx = { global: { addEventListener: (type, fn) => events.set(type, fn) }, _ref: 'a', _sessionId: 'logical-a', _viewEpoch: 1, _outRequest: 0, _outRetryTimer: null,
     _outs: [], _outAt: '', _collabTasks: new Map(), _snap: { messages: [] },
-    _api: () => ({ outputs: async ref => { requests.push(ref); return outputs(); } }),
+    _api: () => ({ outputs: async (ref, options) => { requests.push(ref); return outputs(options); } }),
     _render() { paints++; },
     setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); },
   };
@@ -220,6 +220,127 @@ function taskFixture(listAttachments) {
   f.ctx._snap.messages.push({ taskId: 'task' });
   return f;
 }
+
+function historyFixture(outputs) {
+  const f = fixture(outputs);
+  f.ctx.ChatOutputLinks = f.ctx.global.ChatOutputLinks = ChatOutputLinks;
+  f.ctx.global.ChatPluginDraftPlacement = require('../components/panels/chat-plugin-draft-placement');
+  f.ctx._snap = { localReplica: true, hasArchivedOutputs: true, messages: [] };
+  return f;
+}
+
+test('history shows ordinary files and reply links before packages, remote receipts and the plugin catalog', async () => {
+  const artifacts = ['shot.png', 'index.html', 'report.md'].map(name => ({ artifactId: name, name }));
+  const replyFiles = [{ relative: 'detail.md' }];
+  const draft = { artifactId: 'draft', pluginDraft: true, pluginValidation: { state: 'ready', checksum: 'a'.repeat(64) } };
+  let finishPackages, finishReceipts, finishCatalog;
+  const calls = [];
+  const f = historyFixture(options => {
+    calls.push(options);
+    if (calls.length === 1) return { ok: true, artifacts, replyFiles, pendingPackages: true };
+    return new Promise(resolve => { finishPackages = resolve; });
+  });
+  f.ctx._snap.historyOutputTaskIds = ['task'];
+  f.ctx.global.SoduWorkAPI = { listAttachments: () => new Promise(resolve => { finishReceipts = resolve; }) };
+  f.ctx.global.soduWorkAPI = { personalPlugins: { list: () => new Promise(resolve => { finishCatalog = resolve; }) } };
+  const loading = f.ctx._pullOuts();
+  await f.tick();
+  assert.deepEqual(calls, [{ replyFiles: true, historyFirst: true }, { replyFiles: true }]);
+  assert.deepEqual(f.requests, ['a', 'a']);
+  assert.equal(finishReceipts, undefined);
+  assert.equal(f.paints(), 1);
+  assert.deepEqual(f.ctx._outs, artifacts);
+  assert.deepEqual(f.ctx._replyFiles, replyFiles);
+  assert.equal(f.ctx._outAt, '');
+  finishPackages({ ok: true, artifacts: [...artifacts, draft], replyFiles });
+  await f.tick();
+  finishReceipts([]);
+  await f.tick();
+  assert.equal(f.paints(), 1, 'the same partial inventory is not drawn twice');
+  assert.deepEqual(f.ctx._outs, artifacts, 'no install action until the catalog confirms its state');
+  finishCatalog({ ok: true, items: [{ checksum: draft.pluginValidation.checksum }] });
+  await loading;
+  assert.equal(f.paints(), 2);
+  assert.equal(f.ctx._outs.at(-1).pluginInstalled, true);
+  assert.notEqual(f.ctx._outAt, '');
+});
+
+test('a complete first read does not rescan or make unrelated files wait for plugin installation status', async () => {
+  const page = { artifactId: 'page', name: 'index.html' };
+  const draft = { artifactId: 'draft', pluginDraft: true, pluginValidation: { state: 'ready', checksum: 'b'.repeat(64) } };
+  const resource = { artifactId: 'asset', name: 'plugin.html', pluginRelativePath: 'plugin.html' };
+  const calls = [];
+  const f = historyFixture(options => { calls.push(options); return { ok: true, artifacts: [page, draft, resource] }; });
+  let finishCatalog;
+  f.ctx.global.soduWorkAPI = { personalPlugins: { list: () => new Promise(resolve => { finishCatalog = resolve; }) } };
+  const loading = f.ctx._pullOuts();
+  await f.tick();
+  assert.deepEqual(f.ctx._outs, [page]);
+  finishCatalog({ ok: true, items: [] });
+  await loading;
+  assert.deepEqual(calls, [{ replyFiles: true, historyFirst: true }]);
+  assert.equal(f.ctx._outs[1].pluginInstalled, false);
+  const refresh = f.ctx._pullOuts();
+  await f.tick();
+  assert.equal(f.ctx._outs.length, 3, 'a later refresh preserves the previous complete view');
+  finishCatalog({ ok: true, items: [] });
+  await refresh;
+  assert.deepEqual(calls[1], { replyFiles: true });
+  assert.equal(f.paints(), 2);
+});
+
+test('only a first local history opening requests the fast index', async () => {
+  for (const [overrides, live] of [
+    [{ localReplica: false }, false], [{ execution: { requirementPreview: true } }, false],
+    [{ cloudHandoff: { phase: 'committed' } }, false], [{ execution: { cloud: true } }, false], [{}, true],
+  ]) {
+    const calls = [];
+    const f = historyFixture(options => { calls.push(options); return { ok: true, artifacts: [{ name: 'page.html' }] }; });
+    Object.assign(f.ctx._snap, overrides);
+    await f.ctx._pullOuts(0, live);
+    assert.deepEqual(calls, [{ replyFiles: true }]);
+    assert.equal(f.paints(), 1);
+  }
+});
+
+test('a stale history read neither starts a package scan nor replaces a newer inventory', async () => {
+  for (const leaveEarly of [true, false]) {
+    let finish;
+    const pending = { ok: true, pendingPackages: true, artifacts: [{ name: 'old.png' }] };
+    const f = historyFixture(() => {
+      if (f.ctx._ref === 'b') return { ok: true, artifacts: [{ name: 'new.png' }] };
+      if (!leaveEarly && f.requests.length === 1) return pending;
+      return new Promise(resolve => { finish = resolve; });
+    });
+    const old = f.ctx._pullOuts();
+    await f.tick();
+    f.ctx._ref = 'b'; f.ctx._viewEpoch++;
+    f.ctx._outs = []; f.ctx._outAt = '';
+    await f.ctx._pullOuts();
+    finish(leaveEarly ? pending : { ok: true, artifacts: [{ name: 'old.md' }] });
+    await old;
+    assert.deepEqual(f.requests, leaveEarly ? ['a', 'b'] : ['a', 'a', 'b']);
+    assert.deepEqual(f.ctx._outs, [{ name: 'new.png' }]);
+    assert.equal(f.paints(), leaveEarly ? 1 : 2);
+  }
+});
+
+test('failed package reads keep visible history and retry only the complete scan', async () => {
+  const calls = [];
+  const f = historyFixture(options => {
+    calls.push(options);
+    if (calls.length === 1) return { ok: true, pendingPackages: true, artifacts: [{ name: 'page.html' }] };
+    return { ok: false };
+  });
+  await f.ctx._pullOuts();
+  assert.equal(f.ctx._outAt, '');
+  await f.tick(); await f.tick(); await f.tick();
+  assert.deepEqual(calls, [{ replyFiles: true, historyFirst: true },
+    { replyFiles: true }, { replyFiles: true }, { replyFiles: true }]);
+  assert.deepEqual(f.ctx._outs, [{ name: 'page.html' }]);
+  assert.notEqual(f.ctx._outAt, '');
+  assert.equal(f.timers.size, 0);
+});
 
 test('history paints verified local results while a task list is pending and ignores a late reply after leaving', async () => {
   const picture = { artifactId: 'local', name: 'day.png', processEvidence: true };

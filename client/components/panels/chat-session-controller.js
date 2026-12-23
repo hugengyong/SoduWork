@@ -161,7 +161,9 @@
     });
   }
 
-  async function _ensure(chatId, previewRef = '', firstIntentId = '', firstAttemptId = firstIntentId) {
+  async function _ensure(chatId, previewRef = '', options = {}) {
+    const { firstIntentId = '', firstAttemptId = firstIntentId, backgroundDetails = false } = options;
+    if (backgroundDetails && (!previewRef || !ctx._snap?.devicePage)) return false;
     // Form-only conversations have persistent archives; the first ordinary message continues that session.
     chatId = chatId || ctx._sessionId || undefined;
     if (previewRef) {
@@ -211,7 +213,7 @@
         }
         if (!await ctx._workCards.ensureDraftSelectionSaved() || !current() || draftId !== ctx._sessionId) return false;
       }
-      return _ensureOnce(chatId, epoch, owner, current, previewRef, firstIntentId, firstAttemptId);
+      return _ensureOnce(chatId, epoch, owner, current, previewRef, options);
     })();
     task.archiveTarget = chatId || ''; task.ownerScope = owner;
     task.previewRef = previewRef; task.firstIntentId = firstIntentId; task.firstAttemptId = firstAttemptId;
@@ -224,7 +226,7 @@
          skeleton must never be the terminal state in that case.  Keep stale
          opens silent after a navigation, but turn a current failure into the
          same explicit, retryable UI used by structured open errors. */
-      if (current()) {
+      if (current() && !backgroundDetails) {
         const reason = String((error && error.message) || error || '');
         if (chatId && !previewRef) {
           const previousSnapshot = ctx._snap || {};
@@ -257,7 +259,8 @@
       execution: { ...ctx._snap?.execution, canContinueOnDevice: false } };
   }
 
-  async function _ensureOnce(chatId, epoch, ownerScope = ctx._draftOwnerScope?.() || '', isCurrent, previewRef = '', firstIntentId = '', firstAttemptId = firstIntentId) {
+  async function _ensureOnce(chatId, epoch, ownerScope = ctx._draftOwnerScope?.() || '', isCurrent, previewRef = '', options = {}) {
+    const { firstIntentId = '', firstAttemptId = firstIntentId, backgroundDetails = false } = options;
     const current = () => epoch === ctx._viewEpoch && ownerScope === (ctx._draftOwnerScope?.() || '') && (!isCurrent || isCurrent());
     const previewSnapshot = previewRef && ctx._snap, previousListener = ctx._off;
     const draftModel = ctx._historyDraftModel;
@@ -295,7 +298,10 @@
           sessionOpenCode: typeof failure?.code === 'string' ? failure.code : '',
           execution: previousSnapshot.execution ? { ...previousSnapshot.execution, modelRecovery: null } : previousSnapshot.execution };
       }
-      ctx._fail(title, reason, null, failure);
+      // A failed optional read is not a failed turn. The renderer offers a
+      // compact retry while the original preview remains authorized.
+      if (!backgroundDetails || ctx._ref !== previewRef || !ctx._snap.execution?.canContinueOnDevice)
+        ctx._fail(title, reason, null, failure);
       return false;
     };
     const api = ctx._api();
@@ -1438,6 +1444,17 @@
     const currentSendScope = () => sendScopeEpoch === ctx._draftScopeEpoch && sendOwnerScope === ctx._draftOwnerScope();
     const retainFailure = reason => { if (currentSendScope()) ctx._retainFailedConversationDraft(sendDraftKey, failedDraft, reason); };
     const currentSendView = () => currentSendScope() && sendEpoch === ctx._viewEpoch && (!retainedRef || retainedRef === ctx._ref);
+    const consumeSelections = () => {
+      // A follow-up can queue before this receipt arrives. Transfer the
+      // selection to the outgoing turn together with its text. failedDraft
+      // already holds the exact plugin inputs for a refused send.
+      if (fromComposer) {
+        ctx._pluginMention?.consume?.(resolvedPlugins);
+        ctx._skillPicker?.consume?.(selectedSkills);
+      }
+      const creator = creation || homeDraft?.creation;
+      if (creator?.kind) creators?.sent?.(ctx, creator);
+    };
     if (ordinaryFirst && !retainedRef && !ctx._sessionId && !sendTaskId) {
       const api = ctx._api(), attemptId = 'first-' + global.crypto.randomUUID();
       const intentId = retrySource?.intentId || attemptId;
@@ -1467,10 +1484,8 @@
           input.value === submittedInput && input.dataset?.editRevision === inputRevision) {
         input.value = ''; input.style.height = 'auto';
       }
-      if (fromComposer) {
-        ctx._messageAttachments.clear();
-        ctx._pluginMention?.consume?.(resolvedPlugins); ctx._skillPicker?.consume?.(selectedSkills);
-      }
+      if (fromComposer) ctx._messageAttachments.clear();
+      consumeSelections();
       // Edits for the next turn may already be waiting under the intent ID.
       if (retrySource && sendDraftKey === recoveryKey) ctx._restoreConversationDraft(intentId);
       else ctx._rememberConversationDraft();
@@ -1525,7 +1540,7 @@
           if (result.row.canAttachFailed) void ctx.refreshHistory();
           return true;
         }
-        if (!await _ensure(undefined, '', intentId, attemptId)) return true;
+        if (!await _ensure(undefined, '', { firstIntentId: intentId, firstAttemptId: attemptId })) return true;
         // Completion may have arrived before this renderer subscribed to the handle.
         let accepted = result.row.status === 'accepted' && !result.workflowRun;
         if (currentSendView() && ctx._submissionDrafts?.has(attemptId)) {
@@ -1609,8 +1624,7 @@
     releasePreflight();
     sendToken = typeof ctx._beginSendState === 'function' ? ctx._beginSendState() : null;
     // Consume the sent draft only; snapshots never refill it from runtime state.
-    if (fromComposer) ctx._pluginMention?.consume?.(resolvedPlugins);
-    if (fromComposer) ctx._skillPicker?.consume(selectedSkills);
+    consumeSelections();
     if (historyInputTaken) ctx._rememberConversationDraft();
     if (!ctx._snap) ctx._snap = { status: 'idle', statusText: '', messages: [], tools: [], usage: null, pendingUi: null };
     ctx._render();

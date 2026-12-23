@@ -32,10 +32,10 @@ function read(bytes, app) {
 // files addressable, even when the chat represents the build with an install card.
 function deliveryPaths(relative, skill) {
   const dir = path.dirname(relative), filename = path.basename(relative);
-  const sources = skill.members.flatMap(name => [
-    path.join(dir, skill.name, name), path.join(dir, 'source', skill.name, name),
-    path.join(path.dirname(dir), skill.name, name),
-  ]);
+  // Skill Studio can export into outputs/skill-v1/ while its source stays at
+  // <skill>/ or candidate/<skill>/. Only claim actual members of the archive.
+  const roots = [...new Set([dir, path.join(dir, 'source'), path.dirname(dir), '.', 'candidate'])];
+  const sources = skill.members.flatMap(name => roots.map(root => path.join(root, skill.name, name)));
   const prefix = filename.slice(0, -'soduwork.skill'.length);
   if (!filename.endsWith('-soduwork.skill') || !prefix.startsWith(skill.name + '-')) return sources;
   return [...sources, ...['portable', 'codex', 'claude', 'copilot'].map(target => path.join(dir, prefix + target + '.zip')),

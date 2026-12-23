@@ -359,17 +359,20 @@ if (typeof electron === 'string') {
       ctx._ensure = async (id, ref) => {
         requests.push([id, ref]);
         ctx._ref = 'verified-preview'; ctx._snap = { ...ctx._snap, devicePage: false };
-        ctx._outAt = 'verified'; ctx._outs = [catVersion]; render(); return true;
+        ctx._outAt = 'verified';
+        ctx._outs = ref === 'device-page-web' ? [{ ...file('web','report.html'), turnId:'web-turn',
+          versionId:'web', userMessageIndex:0, changedInTurn:false }] : [catVersion];
+        render(); return true;
       };
       ctx._snap = { localReplica:true, devicePage:true, status:'idle', tools:[],
         execution:{readOnly:true,canContinueOnDevice:true}, messages:[catSnapshot.messages[0],answer('plain text')] };
       const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       render(); await paint();
-      const plain = requests.length;
+      const plain = [requests.length, !!nchatList.querySelector('[data-device-details]')];
       ctx._snap.messages[1] = answer(${JSON.stringify(catReply)});
       render(); render();
       const waiting = nchatList.querySelectorAll('[data-media-diagnostic="pending"]').length;
-      await paint();
+      for (let i = 0; i < 10 && ctx._snap.devicePage; i++) await paint();
       const photo = nchatList.querySelector('[data-output-image] img');
       if (photo) await decodeDrawing(photo);
       const page = ref => {
@@ -381,16 +384,26 @@ if (typeof electron === 'string') {
       await paint();
       document.documentElement.classList.add('soduwork-auth-pending');
       page('device-page-signed-out');
-      await paint();
-      const manual = !!nchatList.querySelector('.nmsg.ai [data-device-details]') &&
-        !nchatList.querySelector('[data-media-diagnostic="pending"]');
+      await paint(); await paint();
+      const blocked = requests.length === 1 && !nchatList.querySelector('[data-device-details]');
       document.documentElement.classList.remove('soduwork-auth-pending');
-      const state = [plain, waiting, requests, photo?.naturalWidth, manual];
+      for (let i = 0; i < 10 && ctx._snap.devicePage; i++) await paint();
+      ctx._snap.messages = [{ ...user('制作网页'), submissionId:'web-turn' },answer('已完成')];
+      ctx._snap.historyDetailsDeferred = true;
+      chat.hidden = true;
+      page('device-page-web'); render();
+      await paint(); await paint();
+      const hidden = requests.length === 2;
+      chat.hidden = false;
+      for (let i = 0; i < 10 && ctx._snap.devicePage; i++) await paint();
+      const web = [count(), !!nchatList.querySelector('[data-device-details]')];
+      const state = [plain, waiting, requests, photo?.naturalWidth, blocked, hidden, web];
       ctx._api = previous; delete ctx._ensure; delete ctx._sessionId; delete ctx._outAt;
       return state;
     })()`);
-    assert.deepEqual(device, [0, 1, [['synthetic', 'device-page-photo']], 1024, true]);
-    report.cases.push('A static device page requests its verified preview once for local evidence, without opening plain text history');
+    assert.deepEqual(device, [[0, false], 1, [['synthetic', 'device-page-photo'], ['synthetic', 'device-page-signed-out'],
+      ['synthetic', 'device-page-web']], 1024, true, true, [1, false]]);
+    report.cases.push('Only visible signed-in device pages request verified evidence or an unmentioned website, without opening plain text history');
     const drawings = [
       { agent: 'deepseek', request: '画一只可爱的熊猫', name: 'panda.png', status: 'idle', wrapped: true },
       { agent: 'opencode', request: '画一个蜻蜓', name: 'art/蜻蜓_01.png', status: 'incomplete', wrapped: false },

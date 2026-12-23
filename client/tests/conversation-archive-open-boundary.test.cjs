@@ -27,6 +27,23 @@ function fixture(open,options={}){
   return{ctx,controller,window,native,opens,sends,released,failures,input,owner:value=>{owner=value;}};
 }
 
+test('a failed background detail read keeps text and the draft available for a manual view retry', async () => {
+  const f = fixture((_, n) => n === 1 ? { ok: false, reason: 'unavailable' } : opened('original'));
+  const { ctx, controller } = f;
+  ctx._sessionId = 'original';
+  ctx._ref = 'device';
+  const preview = ctx._snap = { devicePage: true, localReplica: true, status: 'idle',
+    execution: { readOnly: true, canContinueOnDevice: true }, messages: [{ role: 'assistant', text: 'Saved' }] };
+  assert.equal(await controller._ensure('original', 'device', { backgroundDetails: true }), false);
+  assert.deepEqual(f.failures, []);
+  assert.equal(ctx._snap, preview);
+  assert.equal(ctx._ref, 'device');
+  assert.equal(await controller._ensure('original', 'device'), true);
+  assert.deepEqual(f.opens, Array(2).fill({ chatId: 'original', historyIntent: 'view' }));
+  assert.deepEqual(f.sends, []);
+  assert.equal(f.input.value, 'Retained review draft');
+});
+
 test('metadata-only local history can explicitly request original details without a continuation grant', async () => {
   const {ctx,controller,opens,sends}=fixture(() => opened('archive'));
   ctx._sessionId='archive';

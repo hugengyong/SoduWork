@@ -412,18 +412,19 @@ function mergedReader(groups, guard, authorize) {
       const target = typeof item === 'string' ? item : item.path;
       return groups.find(group => group.reader.verify(target))?.root;
     },
-    verify(target, stat) { guard(); return owners.some(reader => reader.verify(target, stat)); },
+    // Each underlying reader calls this same guard before examining the file.
+    // Repeating it here would rescan the entire device catalog per descriptor.
+    verify(target, stat) { return owners.some(reader => reader.verify(target, stat)); },
     hasVersion(id) { return rowsByVersion.has(id); },
-    findVersions(versionIds) {
-      guard();
+    findVersions(versionIds, { imageOnly = false } = {}) {
       const selected = new Set();
       for (const id of versionIds) {
         const entry = rowsByVersion.get(id);
         if (entry) selected.add(entry);
       }
-      if (!selected.size) return [];
+      if (!selected.size) { guard(); return []; }
       // Annotation needs the manifests of this turn to resolve ambiguous loose resources.
-      for (const entry of manifests) selected.add(entry);
+      if (!imageOnly) for (const entry of manifests) selected.add(entry);
       const rows = new Map();
       for (const { group, row } of selected) {
         if (!rows.has(group)) rows.set(group, []);
@@ -431,7 +432,7 @@ function mergedReader(groups, guard, authorize) {
       }
       return decorate([...rows].map(([group, selectedRows]) => group.reader.snapshotRows(selectedRows))).items;
     },
-    snapshot(verifiedFiles) { guard(); return decorate(owners.map(reader => reader.snapshot(verifiedFiles))); },
+    snapshot(verifiedFiles) { return decorate(owners.map(reader => reader.snapshot(verifiedFiles))); },
     async snapshotAsync() { await authorize(); return decorate(await Promise.all(owners.map(reader => reader.snapshotAsync()))); },
     readSkill(item) { return owner(item).readSkill(item); },
     readPlugin(item, profile) { return owner(item).readPlugin(item, profile); },
@@ -675,18 +676,13 @@ async function exportCopy(options) {
 // requests. A fresh image request still checks its file on disk.
 function createReaderProvider(profile, id, archive, guard, authorize, deliveryLink) {
   const versions = archive?.versions || [], cached = new Map();
-  let byVersion, manifests, readyTurns;
+  let byVersion, readyTurns;
   function selectedImages(ids) {
     if (!byVersion) {
       byVersion = new Map();
-      manifests = new Map();
       for (const file of versions) {
         if (file.resource) continue;
         byVersion.set(file.versionId, file);
-        if (frozenManifest.test(file.relative)) {
-          if (!manifests.has(file.turnId)) manifests.set(file.turnId, []);
-          manifests.get(file.turnId).push(file);
-        }
       }
     }
     const selected = new Set();
@@ -694,7 +690,6 @@ function createReaderProvider(profile, id, archive, guard, authorize, deliveryLi
       const file = byVersion.get(versionId);
       if (!file) continue;
       selected.add(file);
-      for (const manifest of manifests.get(file.turnId) || []) selected.add(manifest);
     }
     return [...selected];
   }

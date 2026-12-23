@@ -309,7 +309,8 @@ test('an ordinary image ID checks both recorded locations without examining othe
   await f.deliver('turn', { 'one.png': 'one', 'other.png': 'two', 'page.md': 'text' });
   let allowed = true;
   const authorize = async () => { if (!allowed) throw Error('closed'); };
-  const view = history.archivedView(f.profile, f.id, f.cwd, f.saved, f.guard, authorize);
+  const guard = t.mock.fn(() => { if (!allowed) throw Error('closed'); });
+  const view = history.archivedView(f.profile, f.id, f.cwd, f.saved, guard, authorize);
   const entries = (await view.snapshotAsync()).items;
   const original = entries.find(item => item.relative === 'one.png');
   assert.ok(original);
@@ -320,10 +321,15 @@ test('an ordinary image ID checks both recorded locations without examining othe
     return stat.call(this, target, ...args);
   });
   assert.equal((await view.findImage(original.artifactId)).path, original.path);
+  guard.mock.resetCalls();
+  assert.equal(await view.prepare(original.path), true);
+  assert.equal(guard.mock.callCount(), 1, 'routing an archived path does not repeat the same guard');
   fs.unlinkSync(original.path);
   const workspaceCopy = await view.findImage(original.artifactId);
   assert.equal(workspaceCopy.path, path.join(f.cwd, 'one.png'));
+  assert.equal(await view.prepare(workspaceCopy.path), true);
   fs.writeFileSync(workspaceCopy.path, 'changed bytes');
+  assert.equal(await view.prepare(workspaceCopy.path), false);
   assert.equal(await view.findImage(original.artifactId), undefined);
   assert.equal(await view.findImage('unknown-id'), undefined);
   const text = entries.find(item => item.relative === 'page.md');
@@ -334,6 +340,7 @@ test('an ordinary image ID checks both recorded locations without examining othe
   assert.equal(others, 0);
   allowed = false;
   await assert.rejects(view.findImage(original.artifactId), /closed/);
+  await assert.rejects(view.prepare(original.path), /closed/);
 });
 
 test('same-name replacement images and archive-only IDs match the complete visible list', async t => {
@@ -391,6 +398,63 @@ test('cold and warm gallery reads verify just the requested version while packag
   assert.deepEqual((await provider(ids))[0].reader.findVersions(ids), []);
   allowed = false;
   assert.throws(() => provider(ids), /closed/);
+});
+
+test('concurrent gallery lookups share only the next version query and keep independent results', async t => {
+  const f = fixture(t);
+  const archive = await f.deliver('gallery', { 'day.png': 'day', 'night.png': 'night', 'gone.png': 'gone' });
+  const runtime = require('../main/conversation/artifact-runtime');
+  const view = { sessionId: f.id, localReplica: true };
+  const id = name => 'version:' + archive.versions.find(file => file.relative === name + '.png').versionId;
+  let allowed = true;
+  const guard = () => { if (!allowed) throw Error('closed'); };
+  const provider = versions.createReaderProvider(f.profile, f.id, archive, guard, guard);
+  const [turn] = await provider('list');
+  fs.unlinkSync(turn.reader.snapshot().items.find(file => file.relative === 'gone.png').path);
+  const queries = [];
+  runtime.bindTurnArchives(view, scope => { queries.push([...scope]); return provider(scope); });
+  const read = name => runtime.action(view, 'gallery', id(name), 'image', {});
+  const results = await Promise.all(['night', 'gone', 'day', 'night'].map(read));
+  assert.deepEqual(results.map(item => item.ok ? Buffer.from(item.data, 'base64').toString() : null),
+    ['night', null, 'day', 'night']);
+  assert.deepEqual(queries, [['night', 'gone', 'day'].map(name => id(name).slice('version:'.length))]);
+  allowed = false;
+  await assert.rejects(read('day'), /closed/);
+  assert.equal(queries.length, 2);
+});
+
+test('an archive replacement cancels pending image lookups before touching the new reader', async t => {
+  const runtime = require('../main/conversation/artifact-runtime');
+  const view = { sessionId: 'one', localReplica: true };
+  const old = t.mock.fn(() => []), replacement = t.mock.fn(() => []);
+  runtime.bindTurnArchives(view, old);
+  const pending = runtime.action(view, 'gallery', 'version:' + 'f'.repeat(64), 'image', {});
+  runtime.bindTurnArchives(view, replacement);
+  await assert.rejects(pending, { code: 'ARTIFACT_SOURCE_CHANGED' });
+  assert.equal(replacement.mock.callCount(), 0);
+});
+
+test('reading one gallery image does not inspect sibling app manifests or resolve a website root', async t => {
+  const f = fixture(t);
+  const archive = await f.deliver('gallery', { 'shot.png': 'picture', 'app/soduwork-plugin-draft.json': '{}' });
+  const target = archive.versions.find(row => row.relative === 'shot.png');
+  const runtime = require('../main/conversation/artifact-runtime'), view = { sessionId: f.id, localReplica: true };
+  let allowed = true, checks = 0;
+  const guard = () => { checks++; if (!allowed) throw Error('closed'); };
+  const provider = versions.createReaderProvider(f.profile, f.id, archive, guard, guard);
+  const [turn] = await provider('list');
+  const root = t.mock.method(turn.reader, 'rootFor');
+  const annotate = t.mock.method(require('../main/conversation/draft-page-preview.cjs'), 'annotateFrozen');
+  runtime.bindTurnArchives(view, provider);
+  const read = () => runtime.action(view, 'gallery', 'version:' + target.versionId, 'image', {});
+  checks = 0;
+  const result = await read();
+  assert.equal(result.ok, true, result.reason);
+  assert.equal(annotate.mock.callCount(), 0);
+  assert.equal(root.mock.callCount(), 0);
+  assert.ok(checks <= 7, 'authorization and descriptor checks are not repeated by wrapper readers');
+  allowed = false;
+  await assert.rejects(read(), /closed/);
 });
 
 test('reopened cards reveal and package their own turn after the workspace is removed', async t => {

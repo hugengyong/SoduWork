@@ -45,6 +45,7 @@ test('desktop only pages device history without identity, private runtime state 
   assert.equal(first.sessionId, 'device');
   assert.match(first.ref, /^device-page-/);
   assert.equal(first.snapshot.execution.readOnly, true);
+  assert.equal(first.snapshot.historyDetailsDeferred, undefined, 'protected work records stay on their own path');
   assert.equal(first.snapshot.messages.length, 40);
   assert.equal(first.snapshot.history.messageStart, 58);
   assert.doesNotMatch(JSON.stringify(first), /private/);
@@ -65,6 +66,27 @@ test('desktop only pages device history without identity, private runtime state 
   assert.equal((await reader.request(event, first.ref, { messageEnd: 58 })).ok, false);
   assert.equal((await reader.request(event, first.ref, { messageLimit: 40 })).ok, false);
   assert.equal(f.replays(), 0);
+});
+
+test('a text checkpoint with native history signals deferred details without exposing private data', async t => {
+  const { reader, store, event } = fixture(t);
+  const [row] = await store.register([{ id: 'delivery' }]);
+  const turns = messages(86);
+  await store.saveConversationTranscript(row.id, turns, guard(row));
+  const plain = await reader.request(event, row.id);
+  assert.equal(plain.snapshot.historyDetailsDeferred, undefined);
+  const snapshot = { messages: turns, tools: [{ args: 'private tool input' }] };
+  const saved = await store.saveDeviceHistory(row.id, { snapshot, coverage: { complete: true },
+    localArtifactHistory: { items: [{ name: 'private.html' }] } }, guard(row));
+  assert.ok(saved.ok);
+  const page = await reader.request(event, row.id);
+  assert.equal(page.timing.source, 'transcript');
+  assert.equal(page.snapshot.historyDetailsDeferred, true);
+  assert.equal(page.snapshot.messages.length, 40);
+  assert.doesNotMatch(JSON.stringify(page), /private/);
+  const warm = await reader.request(event, row.id);
+  assert.equal(warm.timing.source, 'cache');
+  assert.equal(warm.snapshot.historyDetailsDeferred, true);
 });
 
 test('authorized downloads keep legacy sidebar origins without claiming native aliases or foreign copies', async t => {

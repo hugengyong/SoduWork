@@ -91,8 +91,7 @@
       className: 'cp-box', inputId: 'cpInput', rows: 3,
       placeholder: '告诉 SoduWork 你想完成什么…',
       beforeInput: '<div class="cp-atts catt-tray" id="cpAtts"></div>',
-      afterInput: WorkComposer.syntaxHint() + intentSurface + '<div class="wc-execution-notice" role="status" hidden><span></span><button type="button" data-execution-configure>配置云端电脑</button></div>' +
-        '<div class="wc-execution-notice cp-first-chat-notice" role="status" hidden><span></span><button type="button"></button></div>',
+      afterInput: WorkComposer.syntaxHint() + intentSurface + '<div class="wc-execution-notice" role="status" hidden><span></span><button type="button" data-execution-configure>配置云端电脑</button></div>',
       tools: '<input type="file" id="cpFile" multiple hidden>' + intentTools,
       sendId: 'cpGo', sendClass: 'cp-go', sendTitle: '开始',
       context,
@@ -202,6 +201,9 @@
                 '<div class="cp-caplist" id="cpCapList"><span class="cp-capwait">正在检查这台电脑…</span></div>' +
                 '<span class="cp-capnote" id="cpCapNote"></span></div>' +
             '</div>' +
+            '<div class="cp-starter-extras">' +
+              '<div class="wc-execution-notice cp-first-chat-notice" role="status" hidden><span></span><button type="button"></button></div>' +
+            '</div>' +
             '<p class="ai-disclaimer"><span data-i18n="内容由 AI 生成，请核实重要信息">内容由 AI 生成，请核实重要信息</span></p>' +
           '</div>' +
         '</div>' +
@@ -214,7 +216,7 @@
     // Fresh empty controls must not overwrite a pending new-conversation draft.
     if (global.NativeChat?.withDraftRestore) NativeChat.withDraftRestore(() => ctx._bind(p));
     else ctx._bind(p);
-    global.SoduWorkFirstRun?.mountStarter(p.querySelector('.cp-hero-note'), p.querySelector('#cpInput'));
+    global.SoduWorkFirstRun?.mountStarter(p.querySelector('.cp-first-chat-notice'), p.querySelector('#cpInput'));
     return p;
   }
     function _bind(p) {
@@ -401,15 +403,14 @@ function _renderMorePlugins() {
      enhancement, not a dependency. */
   let _composeRecsLoadedAt = 0;
   function _composeRecHost(p) {
-    const mid = p.querySelector('.cp-mid');
-    const box = mid && mid.querySelector('.cp-box');
-    if (!mid || !box) return null;
-    let host = mid.querySelector('.cp-recs');
+    const extras = p.querySelector('.cp-mid')?.querySelector('.cp-starter-extras');
+    if (!extras) return null;
+    let host = extras.querySelector('.cp-recs');
     if (!host) {
       host = document.createElement('div');
       host.className = 'cp-recs';
       host.id = 'cpRecs';
-      mid.insertBefore(host, box.nextSibling);
+      extras.appendChild(host);
     }
     return host;
   }

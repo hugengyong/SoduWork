@@ -4,9 +4,9 @@ html[data-desk-panel="workspace"]{
   --ws-main-bg:color-mix(in srgb,var(--bg-0) 88%,var(--bg-1));
   --ws-side:color-mix(in srgb,var(--bg-1) 88%,var(--bg-2));
   --ws-frame-top:2px;
-  --ws-frame-bottom:5px;
-  --ws-frame-right:5px;
-  --ws-frame-radius:10px;
+  --ws-frame-bottom:0px;
+  --ws-frame-right:0px;
+  --ws-frame-radius:10px 0 0 10px;
   --ws-panel-top:calc(var(--window-menu-height,0px) + var(--ws-frame-top));
 }
 html[data-desk-panel="workspace"]:is([data-workspace-view="history"],[data-workspace-view="workitems"]){--ws-side:#F9F9F9}
@@ -263,17 +263,9 @@ html[data-compose-stage="compose"] .ws-new-chat .ws-nav-item.active,
 .ws-chat-title{min-width:0;flex:1;line-height:1.35;white-space:nowrap}
 .ws-task span.ws-chat-title{overflow:clip;text-overflow:clip;white-space:nowrap}
 .ws-task .ws-chat-title-text{display:inline-block;width:max-content;max-width:none;overflow:visible;text-overflow:clip;vertical-align:top}
-.ws-chat-runtime{display:inline-flex;align-items:center;flex:none;max-width:90px;overflow:visible;
-  padding:0;border:0;background:transparent;line-height:1}
-.ws-chat-runtime[hidden]{display:none}
 .ws-chat[data-history-content="missing"]::after,.ws-chat[data-history-content="first-send"]::after{content:attr(data-history-label);flex:none;font-size:12px;color:var(--ink-3);padding-left:4px}
 [data-first-send-record] [data-send-files]{overflow-wrap:anywhere;color:var(--ink-3)}
 .ws-chat-pin[hidden],.ws-chat-more[hidden],[data-first-send-record] [hidden]{display:none}
-.ws-chat-runtime .agent-brand{--agent-brand-size:20px;width:20px;height:20px;flex:0 0 20px;position:relative;
-  border:1px solid var(--line-3);border-radius:50%;background:var(--ws-side,var(--bg-0));box-shadow:none}
-.ws-chat-runtime .agent-brand+.agent-brand{margin-left:-10px}
-.ws-chat-runtime .agent-brand>img{width:14px;height:14px;max-width:none;opacity:1;object-fit:contain}
-.ws-chat-runtime .agent-brand>svg{width:13px!important;height:13px!important}
 .ws-chat-row:is(:hover,:focus-within,.has-chat-menu) .ws-chat:not(.is-active){background:var(--ws-row-hover)}
 .ws-chat-actions{--chat-actions-bg:var(--ws-row-hover);
   position:absolute;z-index:2;right:5px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:2px;
@@ -281,7 +273,6 @@ html[data-compose-stage="compose"] .ws-new-chat .ws-nav-item.active,
   opacity:0;pointer-events:none;transition:opacity .12s ease}
 .ws-chat-row:has(.ws-chat.is-active) .ws-chat-actions{--chat-actions-bg:var(--ws-active)}
 .ws-chat-row:is(:hover,:focus-within) .ws-chat-actions{opacity:1;pointer-events:auto}
-.ws-chat-row:is(:hover,:focus-within) .ws-chat-runtime{opacity:0}
 .ws-chat-pin,.ws-chat-more,.ws-chat-archive,.ws-chat-delete{appearance:none;width:26px;height:26px;padding:0;border:0;
   border-radius:7px;background:transparent;color:var(--ink-4);display:grid;place-items:center;cursor:pointer;
   transition:background-color .12s ease,color .12s ease}
@@ -432,7 +423,7 @@ html.ws-resizing,html.ws-resizing *{cursor:col-resize!important;user-select:none
 .workspace-shell.ws-resizing{user-select:none}
 .workspace-shell.ws-resizing *{cursor:col-resize !important}
 .ws-canvas{position:absolute;inset:var(--ws-frame-top) var(--ws-frame-right) var(--ws-frame-bottom) 0;border:1px solid color-mix(in srgb,var(--line) 88%,transparent);
-  border-radius:var(--ws-frame-radius);background:var(--ws-main-bg);box-shadow:0 8px 28px -24px rgba(30,45,70,.28)}
+  border-width:1px 0 0 1px;border-radius:var(--ws-frame-radius);background:var(--ws-main-bg);box-shadow:0 8px 28px -24px rgba(30,45,70,.28)}
 
 /* The blank home surface shares its lower breathing space with the history
    column.  A quiet shelf behind the two columns makes the composer feel like
@@ -440,7 +431,7 @@ html.ws-resizing,html.ws-resizing *{cursor:col-resize!important;user-select:none
 html[data-desk-panel="workspace"][data-workspace-view="create"] .workspace-shell::after{
   content:"";position:absolute;z-index:1;left:var(--ws-rail-w,48px);right:var(--ws-frame-right);bottom:var(--ws-frame-bottom);height:154px;
   box-sizing:border-box;border:1px solid color-mix(in srgb,var(--line) 88%,transparent);
-  border-radius:var(--ws-frame-radius);background:var(--ws-main-bg);
+  border-width:1px 0 0 1px;border-radius:var(--ws-frame-radius);background:var(--ws-main-bg);
   box-shadow:0 8px 28px -24px rgba(30,45,70,.28);pointer-events:none
 }
 html[data-desk-panel="workspace"][data-workspace-view="create"] .ws-side{
@@ -458,7 +449,7 @@ html[data-desk-panel="workspace"][data-workspace-layout="settings"] {
 html[data-desk-panel="workspace"]:is([data-workspace-layout="conversation"],[data-workspace-layout="settings"]) .workspace-shell::before{
   content:"";position:absolute;z-index:1;left:var(--ws-rail-w,48px);right:var(--ws-frame-right);top:var(--ws-frame-top);bottom:var(--ws-frame-bottom);
   box-sizing:border-box;border:1px solid color-mix(in srgb,var(--line) 88%,transparent);
-  border-radius:var(--ws-frame-radius);background:var(--ws-joined-bg,#fdfdfd);
+  border-width:1px 0 0 1px;border-radius:var(--ws-frame-radius);background:var(--ws-joined-bg,#fdfdfd);
   box-shadow:0 8px 28px -24px rgba(30,45,70,.28);pointer-events:none
 }
 html[data-desk-panel="workspace"][data-workspace-layout="conversation"] .workspace-shell::after{
@@ -469,7 +460,7 @@ html[data-desk-panel="workspace"][data-workspace-layout="conversation"] .ws-side
   --ws-active:color-mix(in srgb,var(--accent) 8%,var(--bg-0));
   padding:16px 12px 12px;
   margin-block:var(--ws-frame-top) var(--ws-frame-bottom);
-  border-radius:var(--ws-frame-radius) 0 0 var(--ws-frame-radius);
+  border-radius:var(--ws-frame-radius);
 }
 /* Paint the tint once across the joined frame. In particular, the box gradient
    must not start over at the sidebar divider, title or composer. */
@@ -495,7 +486,7 @@ html[data-desk-panel="workspace"][data-workspace-layout="conversation"]:not([dat
 html[data-desk-panel="workspace"][data-workspace-layout="settings"]:not([data-window-sidebar-hidden]) :is(
   #personalAccountPanel,#sessionMemoryPanel,#usagePanel,#agPanel,#mdPanel,#cloudEnvironmentPanel,#caPanel,#archivePanel,#settingsPanel,#skinManager,#shortcutsPanel,#companionsPanel
 ){
-  border-radius:0 var(--ws-frame-radius) var(--ws-frame-radius) 0!important;
+  border-radius:0!important;
   border-left:.5px solid color-mix(in srgb,var(--line) 72%,transparent)!important
 }
 
@@ -553,7 +544,7 @@ html[data-desk-panel="workspace"] :is(#aiDeskPanel,#historyBoard,#settingsPanel,
   --window-main:1;position:fixed!important;left:var(--ws-main-left,220px)!important;right:var(--ws-frame-right)!important;
   width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;
   background:var(--ws-main-bg)!important;
-  border:1px solid color-mix(in srgb,var(--line) 88%,transparent)!important;
+  border:1px solid color-mix(in srgb,var(--line) 88%,transparent)!important;border-width:1px 0 0 1px!important;
   box-shadow:0 8px 28px -24px color-mix(in srgb,var(--ink) 28%,transparent)!important;z-index:20!important;transition:none!important;overflow:hidden!important}
 /*
  * The library owns its vertical scrollport while remaining hosted beside workspace
@@ -581,7 +572,7 @@ html[data-desk-panel="workspace"][data-workspace-layout][data-flow-visible] {
 }
 html[data-desk-panel="workspace"] #addMask.workspace-hosted{position:fixed!important;left:var(--ws-main-left,220px)!important;right:var(--ws-frame-right)!important;
   width:auto!important;height:auto!important;background:var(--ws-main-bg)!important;z-index:20!important;display:block!important;
-  border:1px solid color-mix(in srgb,var(--line) 88%,transparent)!important;overflow:hidden!important}
+  border:1px solid color-mix(in srgb,var(--line) 88%,transparent)!important;border-width:1px 0 0 1px!important;overflow:hidden!important}
 html[data-desk-panel="workspace"][data-workspace-view="add"] #addMask .modal{--window-main:1;position:absolute!important;inset:0!important;width:auto!important;height:auto!important;
   max-width:none!important;max-height:none!important;transform:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;
   overflow-y:auto!important;padding:26px 28px!important;background:var(--ws-main-bg)!important}

@@ -218,10 +218,12 @@ test('clearing a restored review while history opens never sends the captured re
 
 test('a creation request from history keeps the submitted text when the user starts the next message', async () => {
   const f = fixture({ files: [] }), resolving = deferred();
+  const selected = { kind: 'plugin' };
+  let used;
   f.ctx._snap = { localReplica: true, messages: [], execution: { canContinueOnDevice: true } };
   f.ctx._ensure = async () => { f.ctx._ref = 'live'; f.ctx._snap = { messages: [] }; return true; };
   f.ctx.global.SoduWorkCreation = {
-    prepare: () => ({ kind: 'plugin' }), resolve: () => resolving.promise,
+    prepare: () => selected, resolve: () => resolving.promise, sent: (_, state) => { used = state; },
     current: () => null, intent: () => null, selected: () => null,
   };
   f.input.value = '帮我创建一个插件';
@@ -232,7 +234,45 @@ test('a creation request from history keeps the submitted text when the user sta
   assert.equal(await pending, true);
   assert.deepEqual(f.requests[0].slice(0, 2), ['live', '帮我创建一个插件']);
   assert.equal(f.requests[0][3].plugins[0].pluginId, 'creator');
+  assert.equal(used, selected);
   assert.equal(f.input.value, '下一句');
+});
+
+test('a queued follow-up cannot resubmit a creator while the first receipt is pending', async () => {
+  const ack = deferred(), f = fixture({ files: [], send: () => ack.promise });
+  const state = { kind: 'skill' };
+  let picked = state;
+  f.ctx.global.SoduWorkCreation = {
+    prepare: () => picked, resolve: async () => ({ pluginId: 'local:skill-studio' }),
+    sent(_, item) { if (item === state) picked = { exit: true }; },
+    current: () => picked, intent: () => null, selected: () => false,
+  };
+  f.ctx._snap.status = 'streaming';
+  f.input.value = '创建技能';
+  const first = f.ctx._sendCore(); await flush();
+  assert.equal(f.requests.length, 1);
+  f.input.value = '普通追问';
+  const second = f.ctx._sendCore(); await flush();
+  ack.resolve({ ok: true, queued: true, queueId: 'queue' });
+  assert.equal(await first, true);
+  assert.equal(await second, true);
+  assert.equal(f.requests[0][3].plugins[0].pluginId, 'local:skill-studio');
+  assert.equal(f.requests[1][3].plugins.length, 0);
+  assert.equal(f.requests[1][3].clearPluginSelection, true);
+});
+
+test('a refused creator send keeps its original input and plugin options for retry', async () => {
+  const f = fixture({ files: [], send: async () => ({ ok: false, notSent: true, reason: 'refused' }) });
+  const pluginId = 'local:skill-studio', inputValues = { target: 'soduwork', operation: 'improve' };
+  f.ctx.global.SoduWorkCreation = {
+    prepare: () => ({ kind: 'skill' }), resolve: async () => ({ pluginId, inputValues }), sent() {},
+    current: () => null, intent: () => null, selected: () => false,
+  };
+  f.input.value = '更新技能';
+  assert.equal(await f.ctx._sendCore(), false);
+  assert.equal(f.input.value, '更新技能');
+  assert.equal(f.plugins[0][0].pluginId, pluginId);
+  assert.deepEqual(f.plugins[0][0].inputValues, inputValues);
 });
 
 test('a plugin selected for the next draft does not travel with a pending history message', async () => {

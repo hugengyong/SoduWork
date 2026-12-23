@@ -215,21 +215,29 @@ function install({ app, ipcMain, BrowserWindow, session, workDir, resolveSession
       // both reads, then recheck the window after the last authorization.
       const withLinks = options?.replyFiles === true;
       const reader = withLinks && handle.historyArtifacts;
-      const inventory = artifactRuntime.viewSnapshotAsync(handle);
+      const historyFirst = Boolean(reader && options?.historyFirst === true && !options?.handoff);
+      const inventory = artifactRuntime.viewSnapshotAsync(handle, { historyFirst });
       const pendingLinks = reader
         ? replyFiles(event, ref, undefined, { original, handle }).catch(() => null) : null;
-      const { got, delivery, items } = await inventory;
+      const { got, delivery, items, pendingPackages } = await inventory;
       const index = withLinks ? await (pendingLinks || replyFiles(event, ref).catch(() => null)) : null;
       const links = withLinks ? { replyFiles: index ? index.result : [] } : {};
       if (reader && reader !== handle.historyArtifacts) throw Error('会话已变化，请重新打开成果');
       if (handle.historyArtifacts) {
-        const artifacts = artifactRuntime.decorate(ref, { items }, handle);
+        // Until the worker has identified the packages, hide both their
+        // manifests and loose pages, including copies from previous turns.
+        const packages = require('../conversation/device-history-plugins.cjs');
+        const ordinary = item => !item.pluginDraft && !item.matePlugin && !item.pluginRelativePath &&
+          !require('./plugin-draft-candidates').SKILL_ARCHIVE.test(item.relative) &&
+          !packages.candidate(item.relative) && !packages.resource(item.relative);
+        const artifacts = artifactRuntime.decorate(ref, { items: pendingPackages ? items.filter(ordinary) : items }, handle);
         const primary = new Set(delivery.items.map(item => item.artifactId));
         const deliverables = artifacts.filter(item => primary.has(item.artifactId));
         await handle.historyArtifacts.authorize();
         if (reader) index?.assertActive();
         const missing = options?.handoff === true ? handle.historyArtifacts.missingOutputs?.(items) : undefined;
-        return { ok: true, files: [], deliverables, artifacts, ...links, ...(missing?.length ? { missing } : {}), delivery: { ...delivery, items: deliverables }, truncated: false };
+        return { ok: true, files: [], deliverables, artifacts, ...links, ...(pendingPackages ? { pendingPackages: true } : {}),
+          ...(missing?.length ? { missing } : {}), delivery: { ...delivery, items: deliverables }, truncated: false };
       }
       const artifacts = await artifactRuntime.decorateForSharing(ref, { items }, handle);
       return { ok: true, files: got.files || [], deliverables: delivery.items || [], artifacts, delivery, ...links,

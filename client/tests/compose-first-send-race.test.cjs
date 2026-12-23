@@ -299,6 +299,34 @@ test('a normal accepted first send consumes only its original draft and plugin s
   assert.equal(f.input.value, ''); assert.equal(f.draft(), ''); assert.deepEqual(f.plugins(), []);
 });
 
+test('binding annotations cannot re-fold the submitted starter body into the next draft', async t => {
+  const saved = deferred(), text = '长文本'.repeat(520);
+  let admitted, tray;
+  const f = fixture(t, { firstSendApi: {
+    async startFirstSend(req) { admitted = req; await saved.promise; return { ok: true, row: { title: 'first' } }; },
+    async waitFirstSend() { return { ok: true, row: { status: 'accepted', sessionId: 'native' } }; },
+    async attachFirstSend() { return { ok: true, ref: 'native-ref', sessionId: 'native', snapshot: { messages: [] } }; },
+  } });
+  new Function('window', fs.readFileSync(path.join(ROOT, 'components/panels/conversation-attachments.js'), 'utf8'))(f.g);
+  const controller = f.g.ConversationAttachments;
+  const previous = globalThis.ConversationAttachments;
+  t.after(() => { globalThis.ConversationAttachments = previous; });
+  f.g.ConversationAttachments = globalThis.ConversationAttachments = {
+    ...controller, create: options => (tray = controller.create(options)),
+  };
+  // Annotation sync dispatches input as the newly mounted chat binds its controls.
+  f.g.ChatWorkbenchAnnotations.bind = el => el.querySelector('#nchatInput').dispatchEvent(new Event('input'));
+  f.type(text);
+  const pending = f.submit();
+  await until(() => admitted);
+  assert.equal(admitted.text, text);
+  assert.equal(tray.files().length, 0);
+  assert.ok(tray.foldInput(text), 'a new draft can intentionally repeat the same text');
+  saved.resolve(); await pending;
+  assert.equal(tray.files().length, 1);
+  assert.equal(f.draft('native'), text);
+});
+
 test('click and Enter during starter checks share one submission', async t => {
   const ready = deferred(), f = fixture(t, { modelReady: ready.promise });
   const button = f.panel.appendChild(new El('button', 'cpGo'));

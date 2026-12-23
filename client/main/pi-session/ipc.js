@@ -158,7 +158,10 @@ function _scheduleRelease(handle) {
 
 function _wire(BrowserWindow, handle) {
   if (!handle || _wired.has(handle)) return;
-  _sharedHistory?.observe(handle, require('../conversation/requirement-context').cachedIdentity(_app));
+  _sharedHistory?.observe(handle, require('../conversation/requirement-context').cachedIdentity(_app), () => {
+    if (_wired.has(handle) && !handle.detached)
+      _push(BrowserWindow, handle, { kind: 'delivery-sync' }, handle.snapshot());
+  });
   const timing = require('../conversation/send-timing.cjs');
   if (timing.enabled) handle.measureDispatch = (attempt, requestedAt) => timing.observeDispatch(handle, attempt, requestedAt);
   const dispose = handle.on((touched, snapshot) => {

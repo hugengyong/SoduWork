@@ -11,6 +11,7 @@ const { assignOrigins } = require('./history-catalog-index.cjs');
 const { readLabels } = require('./desktop-history-labels.cjs');
 const { visibleDeviceBranch } = require('./requirement-partitions.cjs');
 const { conversationTranscriptMessages } = require('./conversation-transcript.cjs');
+const { protectedEvidence } = require('./history-evidence.cjs');
 
 const compare = (a, b) => b.replicaUpdatedAt - a.replicaUpdatedAt || Buffer.compare(Buffer.from(b.id), Buffer.from(a.id));
 const activeStates = new Set(['starting', 'streaming', 'running', 'queued', 'waiting', 'waiting-user', 'compacting']);
@@ -252,6 +253,11 @@ function create({ app, session, store, trusted = require('../access-control/pref
     const snapshot = workCards.workOnly
       ? { status: 'idle', messages: [], tools: [], workOnly: true, devicePage: true, adapterId: row.adapterId || 'pi' }
       : { ...view.snapshot(), ...labels, devicePage: true };
+    // The text index deliberately omits tool receipts, attachments and output
+    // names. Only a separate authorized view can supply them for this chat.
+    if (!workCards.workOnly && !protectedEvidence(row) &&
+        (page.hasDeviceSnapshot || page.source === 'snapshot' || recovered?.length))
+      view.historyDetailsDeferred = snapshot.historyDetailsDeferred = true;
     const views = readers(event.sender);
     if (!hasBody && !workCards.workOnly) snapshot.historyRecovery = { incomplete: true, mode: 'metadata-only',
       bodyMissing: true, reason: '暂无可预览的本机正文，可尝试加载原始记录' };
@@ -305,7 +311,8 @@ function create({ app, session, store, trusted = require('../access-control/pref
       const result = await view.loadHistory(options);
       check(event);
       if (views.get(id) !== view) return { ok: false, notFound: true };
-      return { ok: true, snapshot: { ...(result || view.snapshot()), devicePage: true } };
+      return { ok: true, snapshot: { ...(result || view.snapshot()), devicePage: true,
+        ...(view.historyDetailsDeferred ? { historyDetailsDeferred: true } : {}) } };
     } catch {
       return { ok: false, reason: '暂时无法读取本机会话，请重新打开' };
     } finally { if (!labelsOnly && !--foreground && pending.length) setImmediate(warm); }

@@ -291,6 +291,14 @@ html[data-desk-panel='workspace'] .work-composer .wc-input:focus-visible{outline
 #cpTask{
   --starter-shadow:0 4px 20px color-mix(in srgb,var(--ink-3) 6%,transparent)
 }
+/* Equal flex space keeps the editor centered while status and suggestions load.
+   Long recommendation lists scroll below it, including on short windows. */
+#cpTask .cp-mid::before{content:""}
+#cpTask .cp-mid::before,#cpTask .cp-starter-extras{flex:1 0 0px}
+#cpTask .cp-starter-extras{width:min(100%,800px);overflow-y:auto}
+#cpTask .cp-starter-extras:has(> :not([hidden]):not(:empty)){min-height:min(96px,12vh)}
+#cpTask .cp-first-chat-notice{max-width:720px;box-sizing:border-box;margin-inline:auto;padding-inline:20px}
+#cpTask .cp-recs:empty{display:none}
 #cpTask .cp-hero{
   text-align:center;color:var(--ink);line-height:1.3;letter-spacing:-.03em;
   font-size:max(var(--font-min-readable,12px),calc(clamp(24px,2.32vw,34px) * var(--font-scale,1)));font-weight:650

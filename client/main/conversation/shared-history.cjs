@@ -110,7 +110,7 @@ function create({ app, session, workRoot, replayTaskCopy, identityOf = () => req
   }
   const deviceHistory = require('./device-history.cjs').create({ app, session, store, resolve, identityOf, register, workRoot,
     onToolsSettled: id => receipts.emit(id),
-    onArtifactsChanged: id => artifactUpdates.emit(id),
+    onArtifactsChanged: (id, restored) => artifactUpdates.emit(id, restored),
     allowsArtifacts: ordinaryDeviceChat, usesDeviceDialogue: ordinaryDeviceChat, allowsReplyFiles,
     authorize: row => access.assertOwner(app, row.id, scoped.actor(), row),
     authorizeContinuation: row => {
@@ -1197,8 +1197,9 @@ function create({ app, session, workRoot, replayTaskCopy, identityOf = () => req
           app.getPath('userData'), row.id, nextRow.cwd, nextContent.localArtifactHistory, guards.guard, guards.authorize);
         const history = view.historyArtifacts;
         const list = history.snapshotAsync;
-        history.snapshotAsync = async verified => {
-          const result = await list(verified);
+        history.snapshotAsync = async (...args) => {
+          const result = await list(...args);
+          if (result.pendingPackages) return result;
           for (const item of result.items) {
             const revision = item.pluginRevision || item.pluginManifestDigest;
             if (item.pluginDraft && revision) publications.set(item.artifactId, { revision, relative: item.relative });
@@ -1534,7 +1535,7 @@ function create({ app, session, workRoot, replayTaskCopy, identityOf = () => req
     }
     if (complete && !excerpted) return { id, revision: row.revision };
   }
-  function observe(handle, identity) {
+  function observe(handle, identity, notifyRestored) {
     if (!handle || observed.has(handle) || handle.localReplica) return;
     let pending, timer, disposed = false, error = '', dirty = false, executionObserved = false;
     let dialogueId, writing, dialogueDirty = false;
@@ -1553,6 +1554,14 @@ function create({ app, session, workRoot, replayTaskCopy, identityOf = () => req
       scoped.guard(captured);
     };
     bindTurnArtifacts(handle, () => dialogueId || handle.sessionId, captured, current, { disposed: () => disposed });
+    // Native replay can commit a private original after the live turn's
+    // file-changes event. Publish only those late arrivals to the live view.
+    const restored = recovered => {
+      if (!recovered || disposed || closed) return;
+      try { current(); notifyRestored(); }
+      catch { /* A closed or expired renderer cannot consume this update. */ }
+    };
+    const unwatch = () => { if (notifyRestored && dialogueId) artifactUpdates.off(dialogueId, restored); };
 
     handle.captureArtifactTurn = async journal => {
       if (disposed || closed) throw Error('会话已关闭，请重新打开成果');
@@ -1579,7 +1588,12 @@ function create({ app, session, workRoot, replayTaskCopy, identityOf = () => req
         } else confirmWorkspace();
         confirmWorkspace = null;
       }
-      dialogueId = !row.deleted && !row.cached && !row.historyProtection && !row.deviceTransferId ? row.id : null;
+      const nextId = !row.deleted && !row.cached && !row.historyProtection && !row.deviceTransferId ? row.id : null;
+      if (nextId !== dialogueId) {
+        unwatch();
+        dialogueId = nextId;
+        if (notifyRestored && dialogueId && !disposed) artifactUpdates.on(dialogueId, restored);
+      }
       // An accepted turn may arrive before the first index commit or while
       // native replay is waiting. Persist the latest display independently.
       checkpoint();
@@ -1649,7 +1663,8 @@ function create({ app, session, workRoot, replayTaskCopy, identityOf = () => req
         void flush();
       }, 1000); timer.unref?.();
     });
-    const entry = { workspaceReady, flush: async () => { await flush(); await writing; }, error: () => error, dispose: () => { disposed = true; clearTimeout(timer); dispose?.(); } };
+    const entry = { workspaceReady, flush: async () => { await flush(); await writing; }, error: () => error,
+      dispose: () => { disposed = true; unwatch(); clearTimeout(timer); dispose?.(); } };
     observed.set(handle, entry);
     // Registry facades intercept close; decorating that facade would make the
     // native close await its own registry disposal and deadlock shutdown.

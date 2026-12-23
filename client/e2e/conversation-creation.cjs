@@ -467,6 +467,33 @@ if (typeof electron === 'string') {
     assert.deepEqual(await js('Array.from(document.querySelectorAll(' + selector + '), el => el.textContent)'),
       [creators[kind].name]);
   }
+  async function expectSentCreator(kind) {
+    await until('document.querySelectorAll("#nchatList .nmsg.user").length === submitted.length');
+    const message = await js('Array.from(document.querySelectorAll("#nchatList .nmsg.user")).at(-1).innerText');
+    assert.ok(message.includes(await js('submitted.at(-1).text')), 'sent text remains visible');
+    assert.ok(message.includes(creators[kind].name), 'sent creator stays with the message');
+    assert.equal(await js('document.querySelectorAll(".nbox .nplugin-chip").length'), 0,
+      'accepted ' + kind + ' must not leave a creator chip in the follow-up composer');
+  }
+  async function longTextFlow() {
+    const composers = [['.cp-box', '#cpInput', '#cpGo'], ['.nbox', '#nchatInput', '#nchatSend']];
+    for (const [i, [host, input, send]] of composers.entries()) {
+      const body = '整理以下第 ' + (i + 1) + ' 段素材。' + '按日期保留每条记录。'.repeat(180) + '末尾要求。';
+      await js(`(() => {
+        const field = document.querySelector('${input}'), data = new DataTransfer();
+        field.focus(); data.setData('text/plain', ${JSON.stringify(body)});
+        field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      })()`);
+      await until('document.querySelector("' + host + ' .catt-text")?.checkVisibility()');
+      await click(send);
+      await until('submitted.length === ' + (i + 1) + ' && NativeChat.sessionInfo()?.sessionId === "thread"');
+      await until('document.querySelectorAll("#nchatList .nmsg.user").length === submitted.length');
+      assert.equal(await js('submitted.at(-1).text'), body);
+      assert.equal(await js('document.querySelectorAll(".nbox .catt-text").length'), 0, 'accepted long text left in the composer');
+      assert.equal(await js('document.querySelector("#nchatInput").value'), '');
+    }
+    assert.deepEqual(await js('fixtureErrors'), []);
+  }
   function starterContent() {
     return js(`Array.from(document.querySelectorAll('#composePanel .cp-hero, #composePanel .cp-hero-note, #cpRecs .appsx-card'))
       .filter(el => el.checkVisibility()).map(el => el.innerText)`);
@@ -519,6 +546,8 @@ if (typeof electron === 'string') {
     assert.deepEqual(await js('submitted.at(-1).skills'), ['trial-skill']);
     assert.equal(await js('submitted.at(-1).text'), '整理这份测试记录');
     assert.deepEqual(await js('submitted.at(-1).plugins'), []);
+    await until('document.querySelector("#nchatInput")?.checkVisibility()');
+    assert.equal(await js('document.querySelectorAll(".nbox [data-remove-skill]").length'), 0);
     await click('.ws-new-chat [data-view="create"]');
     await until('document.getElementById("cpInput").value === "普通草稿"');
     assert.ok(await js('document.getElementById("cpAtts").innerText.includes("original.txt")'));
@@ -633,7 +662,6 @@ if (typeof electron === 'string') {
   }
   async function gmailFlow() {
     const choice = key => '[data-creation-dialogue] [data-creation-choice="' + key + '"]';
-    await click('.nbox .nplugin-chip button');
     await click('#nchatMore');
     await click('#nchatMorePop [data-create-kind="connector"]');
     await type('#nchatInput', '连接「Gmail」');
@@ -698,6 +726,7 @@ if (typeof electron === 'string') {
     await click('#nchatSend');
     await until('submitted.length === ' + count);
     assert.equal(await js('submitted.at(-1).plugins[0].pluginId'), skill ? 'local:skill-studio' : 'local:plugin-builder');
+    await expectSentCreator(kind);
     await publish(false);
     const card = '.nmsg.ai[data-delivery-current=true][data-delivery-final=true] .nplugin-draft[data-skill-package=' + skill + ']';
     await until('document.querySelector("' + card + '")');
@@ -1535,7 +1564,11 @@ if (typeof electron === 'string') {
     await click('.nbox .nplugin-chip button');
     await submit('接着讨论每周重点', []);
     await submit('创建技能', [creators.skill.pluginId]);
-    await expectChip('.nbox', 'skill');
+    await expectSentCreator('skill');
+    await submit('修改一下介绍', []);
+    assert.equal(await js('submitted.at(-1).clearPluginSelection'), true);
+    await js('packageTest.publish("skill", false); packageTest.publish("skill", true)');
+    await until('document.querySelector(".nplugin-draft[data-skill-package=true] [data-install-plugin-draft]")?.checkVisibility()');
     assert.deepEqual(await js('mailTest.calls.map(item => item.op)'), ['probe']);
     assert.doesNotMatch(await js('JSON.stringify([hookTest.notices, submitted, localStorage, sessionStorage, document.body.innerText])'),
       /private-hook-diagnostic/);
@@ -1567,7 +1600,7 @@ if (typeof electron === 'string') {
     assert.equal(await js('submitted[1].text'), '保留每周的重点事项');
     assert.equal(await js('submitted[1].plugins[0]?.pluginId'), creators.skill.pluginId);
     assert.equal(await js('submitted[1].plugins[0]?.inputValues.operation'), 'improve');
-    await click('.nbox .nplugin-chip button');
+    await expectSentCreator('skill');
     assert.equal(await js(routes + '.get("thread")?.exit'), true);
     assert.equal(await js(routes + '.get("other")?.kind'), 'plugin');
     // A new renderer must honor the exit despite the active skill in the last accepted turn.
@@ -1633,10 +1666,15 @@ if (typeof electron === 'string') {
     });
     win = new BrowserWindow({ show: false, width: 1280, height: 840, useContentSize: true,
       webPreferences: { offscreen: true, backgroundThrottling: false, contextIsolation: true, nodeIntegration: false } });
-    await win.loadFile(desk, { query: { panel: 'workspace', view: 'create' } });
-    await until('fixtureReady && document.querySelector("#cpInput")');
-    await js("SoduWorkI18n.setLocale('zh-CN'); void 0");
-    await until('document.querySelector("#cpRecs .appsx-card")?.checkVisibility()');
+    const openStarter = async () => {
+      await win.loadFile(desk, { query: { panel: 'workspace', view: 'create' } });
+      await until('fixtureReady && document.querySelector("#cpInput")');
+      await js("SoduWorkI18n.setLocale('zh-CN'); void 0");
+      await until('document.querySelector("#cpRecs .appsx-card")?.checkVisibility()');
+    };
+    await openStarter();
+    await longTextFlow();
+    await openStarter();
     const welcome = await starterContent();
     assert.equal(welcome.length, 3, 'the ordinary starter shows its title, subtitle and recommendation');
     await capture('new-chat');
@@ -1672,12 +1710,16 @@ if (typeof electron === 'string') {
     assert.equal(plugin.pluginId, creators.skill.pluginId);
     assert.equal(plugin.inputValues.operation, 'create');
     assert.equal(plugin.inputValues.target, 'soduwork');
-    await expectChip('.nbox', 'skill');
+    await expectSentCreator('skill');
     await type('#nchatInput', '再单独列出未认领事项');
     await click('#nchatSend');
     await until('submitted.length === 2');
-    assert.equal(await js('submitted[1].plugins[0].pluginId'), 'local:skill-studio');
+    assert.equal(await js('submitted[1].clearPluginSelection && !submitted[1].plugins.length'), true);
     await capture('follow-up');
+    // Explicit dismissal before sending must still exit creation mode.
+    await click('#nchatMore');
+    await click('#nchatMorePop [data-create-kind="skill"]');
+    await expectChip('.nbox', 'skill');
     await click('.nbox .nplugin-chip button');
     await type('#nchatInput', '普通消息');
     await click('#nchatSend');
@@ -1701,6 +1743,7 @@ if (typeof electron === 'string') {
     await click('#nchatSend');
     await until('submitted.length === 5');
     assert.deepEqual(await js('submitted[4].plugins.map(row => row.pluginId)'), [creators.plugin.pluginId]);
+    await expectSentCreator('plugin');
     await gmailFlow();
     await packageFlow('plugin');
     await packageFlow('skill');

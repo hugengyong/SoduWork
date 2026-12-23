@@ -10,9 +10,10 @@ const { publishedDirectory } = require('./delivery-workspace.cjs');
 // v1.13.19 did not persist Pi's workspace journal. A completed native write
 // supplies the exact expected bytes, even for an explicitly selected project.
 // Only completed calls in the current workspace can supply file identities.
-function evidence(entries, row, revision, turns) {
+function evidence(entries, row, revision, turns, { htmlOnly = false } = {}) {
   let cwd = entries[0].cwd, moved = false, lastMessage, turn;
   const calls = new Map(), tools = new Map(), written = new Map(), completedWrites = [];
+  const pages = new Set();
   for (const entry of entries) {
     if (entry.type === 'custom' && entry.customType === 'soduwork.workspace.moved' &&
         entry.data?.version === 1 && entry.data.cwd) {
@@ -21,6 +22,7 @@ function evidence(entries, row, revision, turns) {
       calls.clear();
       tools.clear();
       written.clear();
+      pages.clear();
       completedWrites.length = 0;
       turn = undefined;
     }
@@ -41,12 +43,23 @@ function evidence(entries, row, revision, turns) {
         if (call?.type !== 'toolCall' || !call.id) continue;
         if (turn) { turn.toolSequence++; turn.pending.add(call.id); }
         tools.set(call.id, { turn, sequence: turn?.toolSequence, name: call.name });
-        if (call.name !== 'write') continue;
+        if (call.name !== 'write' && call.name !== 'edit') continue;
         const { path: target, content } = call.arguments || {};
         if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || typeof target !== 'string' || !target ||
-            target.split(/[\\/]/).includes('..') || typeof content !== 'string') continue;
+            target.split(/[\\/]/).includes('..')) continue;
         try {
-          const relative = portablePath(path.relative(cwd, resolveToolPath('write', target, cwd)).split(path.sep).join('/'));
+          const resolved = resolveToolPath(call.name, target, cwd);
+          const local = path.relative(cwd, resolved);
+          // Never inspect a path outside the workspace. Only the native write
+          // payload can supply bytes for a self-contained, named HTML reply.
+          if (turn?.owner && path.isAbsolute(target) && /\.html?$/i.test(resolved) &&
+              (local.startsWith('..' + path.sep) || path.isAbsolute(local))) {
+            const name = portablePath(path.basename(resolved));
+            tools.get(call.id).page = { name, resolved, content };
+            continue;
+          }
+          if (htmlOnly || call.name !== 'write' || typeof content !== 'string') continue;
+          const relative = portablePath(local.split(path.sep).join('/'));
           const [parent, key] = relative.split('/');
           if (!publishedDirectory(cwd, path.join(cwd, parent), key))
             calls.set(call.id, { relative, content, turn, sequence: turn?.toolSequence });
@@ -59,6 +72,16 @@ function evidence(entries, row, revision, turns) {
     if (tool?.turn && tool.name === message.toolName) {
       tool.turn.pending.delete(message.toolCallId);
       if (message.isError === false) tool.turn.lastSuccessfulTool = tool.sequence;
+      if (tool.page && message.isError === false && message.details?.soduWorkAccessChange?.state !== 'cancelled') {
+        const owner = tool.turn, key = tool.page.name.normalize().toLowerCase();
+        pages.add(owner);
+        owner.pages ||= new Map();
+        const prior = owner.pages.get(key);
+        // Edits have no complete payload. Two distinct targets with the same
+        // basename cannot be disambiguated by the reply either.
+        owner.pages.set(key, prior && prior.resolved !== tool.page.resolved ? { ambiguous: true }
+          : { ...tool.page, at: epoch(entry.timestamp), complete: tool.name === 'write' });
+      }
     }
     const call = calls.get(message.toolCallId);
     calls.delete(message.toolCallId);
@@ -76,6 +99,20 @@ function evidence(entries, row, revision, turns) {
   const finished = value => value && !value.interrupted && !value.pending.size && value.lastMessage?.message.role === 'assistant' &&
     value.lastMessage.message.stopReason === 'stop' &&
     !(Array.isArray(value.lastMessage.message.content) && value.lastMessage.message.content.some(block => block?.type === 'toolCall'));
+  const localHtml = [];
+  for (const owner of pages) {
+    if (!finished(owner)) continue;
+    const blocks = owner.lastMessage.message.content;
+    const answer = typeof blocks === 'string' ? blocks : Array.isArray(blocks)
+      ? blocks.filter(block => block?.type === 'text').map(block => block.text).join('\n') : '';
+    for (const { complete, name, content, at } of owner.pages.values()) {
+      if (!complete || typeof content !== 'string' || !content || Buffer.byteLength(content) > 4 * 1024 * 1024) continue;
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp('(?<![\\p{L}\\p{N}_.-])' + escaped + '(?![\\p{L}\\p{N}_-]|\\.\\w)', 'u').test(answer))
+        localHtml.push({ ...owner.owner, name, content, at });
+    }
+  }
+  if (htmlOnly) return { localHtml };
   const files = [...written.values()].map(({ call, change }) => {
     if (finished(call.turn)) return change;
     const { piTurn, ...pending } = change;
@@ -96,7 +133,40 @@ function evidence(entries, row, revision, turns) {
   const localWorkspace = !moved && row.ref === path.basename(cwd) && started && ended >= started &&
     finished(turn)
     ? { id: row.id, cwd, taskId: row.ref, started, ended } : undefined;
-  return { localJournal, localWorkspace };
+  return { localJournal, localWorkspace, ...(localHtml.length ? { localHtml } : {}) };
 }
 
-module.exports = { evidence };
+async function recoverPage(profile, row, history, page, guard, created) {
+  const archive = require('./device-artifact-archive.cjs');
+  const { dependencies } = require('./artifact-versions.cjs');
+  const { turnId, userMessageIndex, name, content, at } = page;
+  const prior = history?.archive, key = name.normalize().toLowerCase();
+  const matches = entry => (entry.source?.turnId === turnId || entry.source?.userMessageIndex === userMessageIndex) &&
+    entry.metadata?.name?.normalize().toLowerCase() === key;
+  if (prior?.versions?.some(matches) || history?.items?.some(matches)) return history;
+  const bytes = Buffer.from(content);
+  if (dependencies(name, bytes).length) return history;
+  guard();
+  const entry = {
+    stamp: ['pi-html', crypto.createHash('sha256').update(bytes).digest('hex'), String(bytes.length), '0', '0'],
+    source: { sessionId: row.id, adapterId: 'pi', turnId, userMessageIndex },
+    metadata: { artifactId: require('./delivery-contract')._artifactId('website', name), kind: 'website',
+      name, title: name, relative: name, size: bytes.length, at, preview: true, primary: true, role: 'output' },
+  };
+  const copy = await archive.preserve(profile, row.id, { version: 1, root: row.cwd, items: [entry], resources: [] },
+    null, guard, { readWorkspace: false, originals: new Map([[entry, bytes]]) });
+  if (!copy.archive?.versions?.length) return history;
+  created.push(copy.archive.generation);
+  return { ...(history || { version: 1, root: row.cwd, items: [], resources: [] }),
+    archive: { ...(prior || { version: 1, generation: copy.archive.generation, files: [], omitted: 0 }),
+      versions: [...(prior?.versions || []), ...copy.archive.versions] } };
+}
+
+// Do not force an eager replay of unrelated v3 conversations.
+function needsHtmlUpgrade(data) {
+  return data?.coverage?.sources?.some(source => source.adapterId === 'pi' && !(source.artifactEvidenceVersion >= 4)) &&
+    data.snapshot?.tools?.some(tool => tool.name === 'write' && typeof tool.args?.path === 'string' &&
+      path.isAbsolute(tool.args.path) && /\.html?$/i.test(tool.args.path));
+}
+
+module.exports = { evidence, recoverPage, needsHtmlUpgrade };

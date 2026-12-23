@@ -201,7 +201,10 @@ function create({ db, exact, transaction, bounded, project, projectPage, readCat
       let damaged = false;
       const fromTranscript = () => {
         try {
-          return { row, pageRevision, source: 'transcript', ...modelFields(indexed), ...(damaged ? { partial: true } : {}),
+          // A text checkpoint can coexist with a richer device snapshot.
+          // Reuse the indexed version lookup without reading its private body.
+          return { row, pageRevision, source: 'transcript', ...(digest ? { hasDeviceSnapshot: true } : {}),
+            ...modelFields(indexed), ...(damaged ? { partial: true } : {}),
             ...transcriptPage(row.id, last.position + 1, before, limit, expand) };
         } catch {
           damaged = true;

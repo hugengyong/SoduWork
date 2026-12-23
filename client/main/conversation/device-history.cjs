@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const native = require('./device-history-native.cjs');
 const archive = require('./device-artifact-archive.cjs');
+const piArtifacts = require('./pi-history-artifacts.cjs');
 const { hasUnresolvedTools } = require('./tool-terminal-receipts.cjs');
 const { withTranscript, incompleteReason } = require('./conversation-body.cjs');
 const { conversationTranscriptEntries } = require('./conversation-transcript.cjs');
@@ -49,8 +50,8 @@ function create({ app, session, store, resolve, guard, authorize, authorizeConti
   const indexedMessages = new WeakMap();
   let background = Promise.resolve();
   const scheduled = new Set();
-  function artifactsChanged(id, previous, latest) {
-    if (!isDeepStrictEqual(previous, latest)) onArtifactsChanged(id);
+  function artifactsChanged(id, previous, latest, restored = false) {
+    if (!isDeepStrictEqual(previous, latest)) onArtifactsChanged(id, restored);
   }
   function readGuard(row, verify, capturingTurn = false) {
     const check = guard(row, capturingTurn); let evidence = row;
@@ -342,10 +343,12 @@ function create({ app, session, store, resolve, guard, authorize, authorizeConti
       expected.expectedHistoryDigest = previous?.digest ?? null;
       if (frozenPi?.length) data.localFrozenPiSources = frozenPi;
       if (previous?.localPiOriginReviewed) data.localPiOriginReviewed = previous.localPiOriginReviewed;
-      const original = !data.localPiOriginReviewed && !previous?.imported && !row.deviceTransferId &&
+      const original = (!data.localPiOriginReviewed || piArtifacts.needsHtmlUpgrade(previous)) && !previous?.imported && !row.deviceTransferId &&
         !check.evidence().historyProtection && native.retiredPiOrigin(manifest) && allowsArtifacts(check.evidence())
         ? await native.originalPiJournal({ app, session, row, record: manifest, guard: check, previousSources: previous?.coverage?.sources }) : null;
       const workspace = data.localWorkspace, nativeJournal = data.localJournal;
+      const pages = [...(original?.localHtml || []), ...(data.localHtml || [])];
+      delete data.localHtml;
       delete data.localWorkspace;
       delete data.localJournal;
       const priorCursors = new Map((previous?.coverage?.sources || []).filter(source => source.adapterId !== 'pi')
@@ -429,6 +432,15 @@ function create({ app, session, store, resolve, guard, authorize, authorizeConti
       if (images) data.localArtifactHistory = images;
       let saved;
       try {
+        if (pages.length && !row.deviceTransferId && !manifest?.deviceTransferId && !data.imported && !data.historyProtection &&
+            !check.evidence().historyProtection && !manifest?.deviceShared && allowsArtifacts(check.evidence())) {
+          for (const page of pages) {
+            try {
+              data.localArtifactHistory = await piArtifacts.recoverPage(app.getPath('userData'), row,
+                data.localArtifactHistory, page, check, createdOriginals);
+            } catch (error) { check(); if (error.historyAccessFailure) throw error; }
+          }
+        }
         check();
         saved = await store.saveDeviceHistory(row.id, data, expected);
       } finally {
@@ -439,7 +451,7 @@ function create({ app, session, store, resolve, guard, authorize, authorizeConti
       if (!saved.ok) throw Object.assign(Error('历史记录已变化，请重新读取'), { code: 'HISTORY_CONCURRENT_UPDATE' });
       indexedMessages.set(data.snapshot.messages, saved.digest);
       data = { ...data, digest: saved.digest };
-      if (original && !data.historyProtection && allowsArtifacts(check.evidence())) {
+      if (original && !data.localPiOriginReviewed && !data.historyProtection && allowsArtifacts(check.evidence())) {
         try { data = await saveOriginalPi(row, data, original, check); }
         catch (error) {
           // The current transcript was already committed. A temporarily
@@ -463,7 +475,7 @@ function create({ app, session, store, resolve, guard, authorize, authorizeConti
         } catch { /* A missing or contended legacy binding does not prevent reading the conversation. */ }
       }
       if (hasUnresolvedTools(previous) && !hasUnresolvedTools(data)) onToolsSettled(row.id);
-      artifactsChanged(row.id, previous?.localArtifactHistory, data.localArtifactHistory);
+      artifactsChanged(row.id, previous?.localArtifactHistory, data.localArtifactHistory, createdOriginals.length > 0);
       return data;
     })().finally(() => {
       pending.delete(key);
@@ -529,7 +541,7 @@ function create({ app, session, store, resolve, guard, authorize, authorizeConti
     // Recheck old Pi receipts once: a complete dialogue can still have frozen
     // an intermediate write before the turn's final shell appends.
     const legacyPi = checkLocalArtifacts &&
-      (!row.deliveryWorkspaceKey && data?.coverage?.sources?.some(source => source.id === row.id &&
+      (piArtifacts.needsHtmlUpgrade(data) || !row.deliveryWorkspaceKey && data?.coverage?.sources?.some(source => source.id === row.id &&
         source.adapterId === 'pi' && !(source.artifactEvidenceVersion >= 3)) ||
         !data?.localPiOriginReviewed && native.retiredPiOrigin(manifest));
     const legacyRunner = local && !shared && data?.coverage?.sources?.some(source =>

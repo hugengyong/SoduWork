@@ -221,6 +221,33 @@ test('exhausted reasoning recovery closes its last disclosure and gives passive 
   assert.doesNotMatch(renderer._blockHtml(1, recovery, 1), /仍未生成答复/);
 });
 
+test('a pending follow-up hides the previous output limit, then shows only the confirmed turn failure', () => {
+  const { renderer, ctx, list } = setupRender();
+  ctx._pending = '';
+  ctx._sessionOptions = {};
+  const stopped = { role: 'assistant', done: true, stopReason: 'length',
+    blocks: [{ kind: 'thinking', text: 'Synthetic continuation', done: true, reasoningPhase: 'recovery' }] };
+  ctx._snap = { status: 'incomplete', statusText: 'Previous output limit', tools: [],
+    completion: { incompleteReason: 'reasoning-limit' }, execution: { running: false },
+    messages: [{ role: 'user', text: 'Synthetic question' }, stopped] };
+  const banner = () => {
+    renderer._render();
+    return list.innerHTML.match(/data-chat-node="runtime-error" class="nbad show">([\s\S]*?)<\/div>/)?.[1] || '';
+  };
+  assert.match(banner(), /Previous output limit/);
+  ctx._pendingBaseline = { messageCount: 2 };
+  ctx._pending = '继续';
+  assert.equal(banner(), '');
+  assert.match(list.innerHTML, /data-chat-node="message:pending"/);
+  ctx._pending = '';
+  assert.match(banner(), /Previous output limit/, 'a rejected send leaves the last failure visible');
+  ctx._pending = '继续';
+  ctx._snap.messages.push({ role: 'user', text: '继续' }, { ...stopped });
+  ctx._snap.statusText = 'Next output limit';
+  assert.match(banner(), /Next output limit/);
+  assert.doesNotMatch(list.innerHTML, /data-chat-node="message:pending"/);
+});
+
 test('unmerged recovery requires contiguous assistant messages of the same run at a known turn boundary', () => {
   const { renderer } = setup();
   const thought = { kind: 'thinking', text: 'Synthetic step', done: true };
@@ -500,6 +527,43 @@ test('a task completed elsewhere hides the stale source acceptance card before t
   sandbox.TaskTraceApproval = { html() { return '<section data-acceptance-marker="1"></section>'; }, bind() {} };
   renderer._render();
   assert.doesNotMatch(list.innerHTML, /data-acceptance-marker/);
+});
+
+test('device detail reads are deferred, scoped to the visible session and retryable without a large header', async () => {
+  const { ctx, renderer, list, sandbox } = setupRender();
+  const frames = [], reads = [];
+  sandbox.document.documentElement = { classList: { contains: () => false } };
+  sandbox.requestAnimationFrame = fn => { frames.push(fn); };
+  const paint = async () => { while (frames.length) await frames.shift()(); };
+  ctx._pending = '';
+  ctx._outAt = '';
+  ctx._sessionId = 'active';
+  ctx._api = () => ({ outputs() {} });
+  ctx._ensure = async (id, ref) => { reads.push([id, ref]); return false; };
+  ctx._snap = { status: 'idle', devicePage: true, localReplica: true, historyDetailsDeferred: true,
+    messages: [{ role: 'user', text: 'Make a page' }, { role: 'assistant', text: 'Ready' }],
+    execution: { readOnly: true, canContinueOnDevice: false } };
+  list.querySelector = () => null;
+  renderer._render();
+  await paint();
+  assert.deepEqual(reads, []);
+  ctx._snap.execution.canContinueOnDevice = true;
+  renderer._render();
+  assert.doesNotMatch(list.innerHTML, /data-device-details|加载工具记录和附件/);
+  ctx._draftScopeEpoch = 1;
+  await paint();
+  assert.deepEqual(reads, [], 'discard work scheduled for a different owner');
+  ctx._ref = 'second-page';
+  renderer._render();
+  renderer._render();
+  assert.deepEqual(reads, [], 'do not block the first text paint');
+  await paint();
+  assert.deepEqual(reads, [['active', 'second-page']]);
+  assert.match(list.innerHTML, /data-device-details/);
+  assert.doesNotMatch(list.innerHTML, /nchat-history-gap|加载工具记录和附件/);
+  renderer._render();
+  await paint();
+  assert.equal(reads.length, 1, 'failed reads must not cause an automatic retry loop');
 });
 
 function setupRender({ earlyTool = false } = {}) {

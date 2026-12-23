@@ -429,12 +429,22 @@
     if (!ref || !api || !api.outputs) return;
     clearTimeout(_outRetryTimer); _outRetryTimer = null;
     const requirementPreview = _snap?.execution?.requirementPreview === true;
+    const firstHistory = _snap?.localReplica === true && !requirementPreview && !_snap.cloudHandoff &&
+      !_snap.execution?.cloud && !live && !retry && !_outAt && !_outs.length;
     const isCurrent = () => request === _outRequest && ref === _ref && epoch === _viewEpoch;
     let replyFiles = [];
+    let paintedHistory = false;
     const paint = (files, partial = false) => {
       if (!isCurrent()) return;
-      // A plugin draft still needs its installed state from the local catalog.
-      if (partial && (_outAt || files.some(file => global.ChatPluginDraftPlacement?.installChecksum(file)))) return;
+      if (partial) {
+        // Package, receipt and catalog reads can all offer the same early files.
+        // Never expose an install action before its checks finish.
+        if (!firstHistory || paintedHistory || _outAt) return;
+        files = files.filter(file => !file.pluginDraft && !file.matePlugin && !file.pluginRelativePath &&
+          !global.ChatOutputLinks?.isPluginDraft?.(file));
+        if (!files.length && !replyFiles.length) return;
+        paintedHistory = true;
+      }
       paintOutputs(files, replyFiles, partial);
     };
     let shouldRetry = false;
@@ -468,10 +478,11 @@
             ? _snap.messages[latestUser].submissionId : _snap?.history?.leadingUserSubmissionId,
           historyOnly: Boolean(_snap?.localReplica),
           onReplyFiles: rows => { replyFiles = rows; },
+          isCurrent,
           ...(requirementPreview ? {
             requirementDeliveryReceipts: _snap.requirementDeliveryReceipts || {},
-            onLocal: files => { if (files.length) paint(files); }, isCurrent,
-          } : { onHistoryFiles: files => paint(files, true) }),
+            onLocal: files => { if (files.length) paint(files); },
+          } : firstHistory ? { onHistoryFiles: files => paint(files, true) } : {}),
         })
         : await api.outputs(ref).then(r => {
           if (!r || r.ok === false) throw Error('成果索引暂时不可用');
@@ -495,8 +506,10 @@
         (_snap?.execution?.cloud ? _snap.execution.taskId : '') || '');
       if (cloudTaskId) files = files.map(file => file.taskId === cloudTaskId && !file.remoteMaterialized
         ? { ...file, cloudPending: true } : file);
-      if (isCurrent() && files.some(file => global.ChatPluginDraftPlacement?.installChecksum(file)))
+      if (isCurrent() && files.some(file => global.ChatPluginDraftPlacement?.installChecksum(file))) {
+        paint(files, true);
         files = await checkInstalled(files, isCurrent);
+      }
       const waitingForHistory = _snap?.localReplica && !live && !requirementPreview && !files.length &&
         (_snap.hasArchivedOutputs || localOutputMayBeLate);
       if (waitingForHistory && retry < 2) shouldRetry = true;
@@ -932,10 +945,14 @@
     _pendingAttachmentNames = _sessionInputs.map((item) => item && (item.name || item.filename)).filter(Boolean);
     if (showCached && !_ref) _snap = cachedSnapshot;
     if (first && !global.ChatSessionController?.ordinaryFirstSend?.(context)) _clearConversationDraft(_draftKey);
-    const chatRoot = _mount();
+    const chatRoot = _mount({ sendingStarter: Boolean(first && homeDraft) });
     if (chatRoot?.dataset?.firstSendDraftId) delete chatRoot.dataset.firstSendDraftId;
     if (!first) _restoreConversationDraft(_draftKey);
-    if (first && homeDraft?.creation) global.SoduWorkCreation?.resume(context, { ...homeDraft.creation, key: undefined });
+    if (first && homeDraft?.creation) {
+      // Keep the chat's exact selection for its receipt, separate from the starter.
+      homeDraft = { ...homeDraft, creation: { ...homeDraft.creation, key: undefined } };
+      global.SoduWorkCreation?.resume(context, homeDraft.creation);
+    }
     if (inputFiles.length) _messageAttachments?.addReferences(inputFiles);
     if (global.WorkIntent) WorkIntent.showGoal(chatRoot, _sessionOptions, 'nchat');
     if (showCached) {

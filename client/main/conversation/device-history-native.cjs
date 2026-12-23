@@ -223,10 +223,10 @@ async function pi(app, session, id, guard, previous, row, { retired = false, kno
   // The retired segment's indexed native cwd, not a newer logical chat's cwd,
   // must agree with the JSONL before a write can be verified on disk.
   const workspace = retired ? { id: row.id, cwd: indexedCwd } : row;
-  const source = { id, adapterId: 'pi', revision, byteLength, artifactEvidenceVersion: 3 };
+  const source = { id, adapterId: 'pi', revision, byteLength, artifactEvidenceVersion: 4 };
   if (before.nlink === 1n) verifiedPiStamps.set(source, stamp(before));
-  const artifacts = retired || id === row.id && !row.deliveryWorkspaceKey
-    ? require('./pi-history-artifacts.cjs').evidence(entries, workspace, revision, turns) : {};
+  const artifacts = require('./pi-history-artifacts.cjs').evidence(entries, workspace, revision, turns,
+    { htmlOnly: !retired && (id !== row.id || !!row.deliveryWorkspaceKey) });
   if (artifacts.localWorkspace && before.nlink === 1n) {
     const firstUser = entries.find(entry => entry.type === 'message' && entry.message?.role === 'user');
     artifacts.localWorkspace.firstTurnAt = require('./message-time').epoch(firstUser?.timestamp);
@@ -567,6 +567,7 @@ async function read({ app, session, row, guard, previousToolReceipts = [], previ
   const parts = record ? [...record.segments, record.active] : [{ sessionId: row.id, adapterId: row.adapterId || 'pi' }];
   const snapshot = { messages: [], tools: [] }, sources = [], localToolReceipts = [];
   let localWorkspace, localJournal;
+  const localHtml = [];
   const previous = new Set(previousToolReceipts);
   const busyRunnerIds = new Set(previousBusyRunnerIds);
   const requirement = require('./requirement-history-preview.cjs').eligible(row);
@@ -672,6 +673,8 @@ async function read({ app, session, row, guard, previousToolReceipts = [], previ
     else if (saved.terminal) busyRunnerIds.delete(part.sessionId);
     for (const proof of saved.localToolReceipts || []) localToolReceipts.push(proof);
     const offset = snapshot.messages.length;
+    for (const page of saved.localHtml || [])
+      localHtml.push({ ...page, userMessageIndex: page.userMessageIndex + offset });
     snapshot.messages.push(...saved.snapshot.messages);
     snapshot.tools.push(...saved.snapshot.tools.map(tool => ({ ...tool, id: part.sessionId + ':' + tool.id, after: Number(tool.after || 0) + offset })));
     if (requirement) {
@@ -686,6 +689,7 @@ async function read({ app, session, row, guard, previousToolReceipts = [], previ
   }
   verifyManifest();
   return { snapshot, ...(localWorkspace ? { localWorkspace } : {}), ...(localJournal ? { localJournal } : {}),
+    ...(localHtml.length ? { localHtml } : {}),
     ...(busyRunnerIds.size ? { localBusyRunnerIds: [...busyRunnerIds] } : {}), coverage: { complete: true, sources, unresolvedTools: unresolvedTools(snapshot) },
     ...(localToolReceipts.length ? { localToolReceipts } : {}) };
 }
@@ -719,7 +723,7 @@ async function originalPiJournal({ app, session, row, record, guard, previousSou
       const frozen = frozenTools.get(id + ':' + tool.id) || frozenTools.get(tool.id);
       return frozen?.name === tool.name && frozen.state === tool.state && canonicalJson(frozen.args) === canonicalJson(tool.args);
     });
-    if (matches) return { id, journal: saved.localJournal };
+    if (matches) return { id, journal: saved.localJournal, localHtml: saved.localHtml };
   }
   return null;
 }

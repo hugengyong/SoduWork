@@ -105,6 +105,45 @@ test('account-scoped creation restores safe routing only, then clears host inher
   assert.equal(f.api.current(f.ctx), undefined);
 });
 
+for (const kind of ['plugin', 'skill']) {
+  test(kind + ' submission consumes the creator chip and a restored session cannot reselect it', async () => {
+    const f = fixture();
+    f.api.start(f.ctx, kind);
+    const state = f.api.prepare(f.ctx, 'create', []);
+    const submitted = await f.api.resolve(f.ctx, state, 'create', []);
+    assert.equal(f.chip().pluginId, submitted.pluginId);
+    f.ctx._snap.activePlugins = [submitted.pluginId];
+    f.api.sent(f.ctx, state);
+    assert.equal(f.chip(), null);
+    f.api.reset(f.ctx); f.api.resume(f.ctx);
+    assert.equal(f.chip(), null);
+    assert.equal(f.api.prepare(f.ctx, '修改一下介绍', []).exit, true);
+    assert.equal(f.api.prepare(f.ctx, '做一个新插件', []).kind, 'plugin');
+    assert.equal(f.chip().pluginId, 'local:plugin-builder');
+  });
+}
+
+test('a late creator receipt preserves the newer selection and the live connector prompt', () => {
+  const f = fixture();
+  f.api.start(f.ctx, 'plugin');
+  const old = f.api.current(f.ctx);
+  f.api.start(f.ctx, 'connector');
+  f.api.sent(f.ctx, old);
+  f.api.sent(f.ctx, f.api.current(f.ctx));
+  assert.equal(f.chip().pluginId, 'local:mcp-studio');
+});
+
+test('reopening a submitted first turn without a stored route does not refill the composer', () => {
+  const f = fixture(), pluginId = 'local:skill-studio';
+  // The first message can be admitted after its window has been closed.
+  f.ctx._snap = { activePlugins: [pluginId], messages: [
+    { role: 'user', plugins: [{ pluginId }] }, { role: 'assistant' },
+  ] };
+  f.api.resume(f.ctx);
+  assert.ok(!f.chip());
+  assert.equal(f.api.prepare(f.ctx, '继续', []).exit, true);
+});
+
 test('a completed setup permits a new document request while manual dismissal still wins', () => {
   for (const completed of [true, false]) {
     const f = fixture();

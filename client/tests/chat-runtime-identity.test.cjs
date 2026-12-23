@@ -190,8 +190,15 @@ test('late device labels refresh the composer without granting access or overwri
   f.ctx._viewEpoch++;
   resolve(); await old;
   assert.equal(paint.mock.callCount(), 0);
+  const opening = Promise.withResolvers();
+  f.ctx._openingTask = Object.assign(opening.promise, { previewRef: 'same-ref' });
   const current = refresh();
-  resolve(); await current;
+  resolve();
+  await new Promise(done => setImmediate(done));
+  assert.equal(paint.mock.callCount(), 0, 'a label must not change the selection during a pending archive read');
+  opening.resolve(false);
+  await current;
+  f.ctx._openingTask = null;
   assert.equal(paint.mock.callCount(), 1);
   assert.equal(f.state().selection.name, 'saved');
   assert.equal(f.ctx._sessionOptions.archivedModelName, 'saved');

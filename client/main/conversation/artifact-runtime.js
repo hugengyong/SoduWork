@@ -31,6 +31,7 @@ const previewRecovery = new WeakMap();
 const archiveReaders = new WeakMap();
 const duplicateVersions = new WeakMap();
 const imageScans = new WeakMap();
+const imageBatches = new WeakMap();
 const RECORDS = new Map();
 const PENDING = new Map();
 const IDLE_MS = 20 * 60 * 1000;
@@ -188,11 +189,13 @@ function verifiedImages(scanned, receipt, evidence) {
   return verified;
 }
 // Only the interactive output index and its read actions consult archived bytes.
-async function viewSnapshotAsync(session) {
+async function viewSnapshotAsync(session, { historyFirst = false } = {}) {
   // The current and per-turn inventories may describe the same archived
   // files. A fresh list shares their checks only until its own reply.
   const verified = session?.historyArtifacts ? new Map() : undefined;
-  const current = await appendArchivedItems(session, await snapshotAsync(session, verified));
+  const inventory = historyFirst && session?.historyArtifacts
+    ? session.historyArtifacts.snapshotAsync(verified, true) : snapshotAsync(session, verified);
+  const current = await appendArchivedItems(session, await inventory);
   if (!turnArchives.has(archiveSource(session)) || !current) return current;
   const archived = await turnArtifacts(session, { purpose: 'list', verified });
   const provisional = file => /^(?:legacy|pi)-archive:/.test(file.turnId);
@@ -233,14 +236,15 @@ async function turnArtifacts(session, { ids, purpose, verified }) {
   const turns = await getTurns(purpose === 'image' ? requested : purpose, verified);
   for (const { reader, turnId, userMessageIndex } of turns) {
     if (!checked.has(reader.authorize)) { await reader.authorize(); checked.add(reader.authorize); }
-    // Targeted readers include this turn's manifests so loose app pages retain
-    // their resource scope. Older readers expose only the complete snapshot.
-    const items = requested && reader.findVersions ? reader.findVersions(requested) : reader.snapshot(verified).items;
-    await draftPages.annotateFrozen(items, reader);
+    // A raster read needs just its own receipt. Website and package actions
+    // still resolve loose resources against this turn's verified manifests.
+    const imageOnly = purpose === 'image';
+    const items = requested && reader.findVersions ? reader.findVersions(requested, { imageOnly }) : reader.snapshot(verified).items;
+    if (!imageOnly) await draftPages.annotateFrozen(items, reader);
     for (const file of items) {
       // An obsolete direct link stays readable. A list or multi-file package
       // only contains the effective revisions, as when enumerating the turn.
-      if (file.supersededBy && requested?.size !== 1 || !/^[a-f0-9]{64}$/.test(file.versionId) ||
+      if (file.supersededBy && !imageOnly && requested?.size !== 1 || !/^[a-f0-9]{64}$/.test(file.versionId) ||
           !turnId || requested && !requested.has(file.versionId)) continue;
       const item = { ...file, artifactId: 'version:' + file.versionId, originalArtifactId: file.artifactId,
         turnId, userMessageIndex, changedInTurn: false, matePlugin: file.matePlugin || file.pluginDraft, pluginDraft: false, actions: ['open'] };
@@ -460,17 +464,37 @@ async function resolveAsync(session, artifactId) {
   return resolveSnapshot(session, artifactId, await snapshotAsync(session));
 }
 
+// Match the gallery's four concurrent slots. Collect IDs only until the
+// lookup starts. Neither authorization nor image bytes carry over to a later request.
+async function galleryVersion(session, artifactId) {
+  let batch = imageBatches.get(session);
+  if (!batch || batch.ids.length >= 4 || !batch.current()) {
+    const current = imageSource(session), ids = [];
+    const lookup = new Promise(resolve => setImmediate(resolve)).then(async () => {
+      if (imageBatches.get(session) === batch) imageBatches.delete(session);
+      if (!current()) throw imageSourceChanged();
+      return turnArtifacts(session, { ids, purpose: 'image' });
+    });
+    batch = { current, ids, lookup };
+    imageBatches.set(session, batch);
+  }
+  batch.ids.push(artifactId);
+  const items = await batch.lookup;
+  if (!batch.current()) throw imageSourceChanged();
+  return items.find(item => item.artifactId === artifactId);
+}
+
 async function resolveView(session, artifactId, actionName, authorized) {
   if (typeof artifactId === 'string' && artifactId.startsWith('version:')) {
-    const purpose = actionName === 'image' || actionName === 'image-full' ? 'image' : undefined;
-    const [item] = /^version:[a-f0-9]{64}$/.test(artifactId)
-      ? await turnArtifacts(session, { ids: [artifactId], purpose }) : [];
+    if (!/^version:[a-f0-9]{64}$/.test(artifactId)) return { ok: false, reason: '成果文件已改变或无法读取' };
+    const item = actionName === 'image' || actionName === 'image-full'
+      ? await galleryVersion(session, artifactId) : (await turnArtifacts(session, { ids: [artifactId] }))[0];
     const reader = archiveReaders.get(item);
     if (!reader || !reader.verify(item.path)) return { ok: false, reason: '成果文件已改变或无法读取' };
     let snapshot;
     return { ok: true, item, path: item.path, stat: fs.statSync(item.path),
       get snapshot() { return snapshot ||= reader.snapshot(); },
-      previewRoot: reader.rootFor?.(item) || reader.root, historyArtifacts: reader };
+      get previewRoot() { return reader.rootFor?.(item) || reader.root; }, historyArtifacts: reader };
   }
   // Older saved links use the ordinary artifact ID. Resolve just that receipt
   // even when the list has never been opened, and verify its bytes as usual.
@@ -956,10 +980,21 @@ async function previewInput(session, ref, rawTarget, cacheAccess) {
   return promise;
 }
 
+function imageSource(session) {
+  const { sessionId, deliveryOwner, cwd, deliveryWorkspace, artifactHistory, historyArtifacts } = session;
+  const source = archiveSource(session), provider = turnArchives.get(source);
+  return () => session.sessionId === sessionId && session.deliveryOwner === deliveryOwner && session.cwd === cwd &&
+    session.deliveryWorkspace === deliveryWorkspace && session.artifactHistory === artifactHistory &&
+    session.historyArtifacts === historyArtifacts && archiveSource(session) === source && turnArchives.get(source) === provider;
+}
+function imageSourceChanged() {
+  return Object.assign(Error('会话成果来源已变化，请刷新后重试'), { code: 'ARTIFACT_SOURCE_CHANGED' });
+}
+
 // Read only the listed byte count, even if a producer appends to its file.
 // Keep the descriptor checks on both sides of the asynchronous read.
 async function readImageBytes(session, found) {
-  const { sessionId, deliveryOwner, cwd, deliveryWorkspace, artifactHistory, historyArtifacts } = session;
+  const current = imageSource(session);
   const reader = found.historyArtifacts;
   const changed = () => Error('成果文件已改变或无法读取');
   const fd = await fs.promises.open(found.path, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
@@ -978,10 +1013,7 @@ async function readImageBytes(session, found) {
     after = await fd.stat({ bigint: true });
     if (!versions.same(versions.stamp(stat), versions.stamp(after))) throw changed();
   } finally { await fd.close(); }
-  if (session.sessionId !== sessionId || session.deliveryOwner !== deliveryOwner || session.cwd !== cwd ||
-      session.deliveryWorkspace !== deliveryWorkspace || session.artifactHistory !== artifactHistory ||
-      session.historyArtifacts !== historyArtifacts)
-    throw Object.assign(Error('会话成果来源已变化，请刷新后重试'), { code: 'ARTIFACT_SOURCE_CHANGED' });
+  if (!current()) throw imageSourceChanged();
   if (reader ? !reader.verify(found.path, after) :
       !versions.same(versions.stamp(after), versions.stamp(fs.statSync(found.path, { bigint: true })))) throw changed();
   return data;

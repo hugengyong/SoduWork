@@ -32,6 +32,9 @@
     let response;
     try { response = await ctx._api().snapshot(ref, { readLabels: true }); }
     catch { return; } // The transcript remains usable without optional labels.
+    // A late badge is not a new user selection. Do not invalidate a pending
+    // archive read by changing its model in the middle of the request.
+    if (ctx._openingTask?.previewRef === ref && ref) await ctx._openingTask.catch(() => {});
     const draft = ctx._sessionOptions;
     if (!response?.ok || !response.labels || ref !== ctx._ref || epoch !== ctx._viewEpoch ||
         scope !== ctx._draftScopeEpoch || owner !== ctx._draftOwnerScope?.() ||
@@ -307,7 +310,7 @@
     global.addEventListener('soduwork-locale-change', refresh);
     refresh();
   }
-function _mount() {
+function _mount({ sendingStarter = false } = {}) {
     ctx._ensureHlCss();
     // Global keyboard/outside-click behavior of the chain popover binds once; binding failure must not affect the message flow.
     try { global.ChatCrew?.bind(); } catch (error) { /* popover degrades to title */ }
@@ -381,8 +384,10 @@ function _mount() {
     el = host.querySelector('.nchat');
     _bindComposerLocale(el);
     ctx._ensureCollabView(el);
-    // Binding annotations emits input synchronously; seed the saved draft first.
-    el.querySelector('#nchatInput').value = ctx._conversationDraftText();
+    // Binding annotations emits input synchronously. The outgoing starter stays
+    // in its own draft until admission. Seeding it here would fold a long prompt
+    // into a second, unsent TXT card in the follow-up composer.
+    if (!sendingStarter) el.querySelector('#nchatInput').value = ctx._conversationDraftText();
     if (ctx._withConversationDraftRestore) ctx._withConversationDraftRestore(() => _bind(el));
     else _bind(el);
     return el;

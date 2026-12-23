@@ -198,6 +198,13 @@ app.whenReady().then(async () => {
         overlap:Math.max(0,-parseFloat(getComputedStyle(document.querySelector('.nchat-content-area')).marginBottom)||0)}};
       window.shellFrames=[];window.captureShell=false;function paint(){if(captureShell)shellFrames.push(shellGeometry());requestAnimationFrame(paint)}requestAnimationFrame(paint);void 0;`);
     await wait(400);
+    assert.equal(await js("getComputedStyle(document.querySelector('.nchat-head')).borderBottomWidth"), '0px');
+    assert.ok(await js(`(()=>{
+      const box=document.querySelector('#nchatScroll'), style=getComputedStyle(box);
+      return matchMedia('(forced-colors: active), (prefers-reduced-transparency: reduce)').matches ||
+        (style.maskImage.includes('linear-gradient') && parseFloat(style.scrollPaddingTop)>0 &&
+        parseFloat(style.scrollPaddingTop)<=parseFloat(getComputedStyle(box.querySelector('.nchat-inner')).paddingTop));
+    })()`), 'Only the upper reading edge fades. The first row remains fully visible.');
     await sample('initial'); await shot('initial');
     await keyboardHistory();
     await wheel(1, 'wide-up'); await wheel(-1, 'wide-down');

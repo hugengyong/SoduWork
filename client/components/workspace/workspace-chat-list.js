@@ -38,13 +38,6 @@
     const legacy = String(row.adapterId || row.runtime || '').toLowerCase();
     return harnessName(legacy) ? [legacy] : [];
   }
-  function harnessIcon(id) {
-    // Sidebar details are already in the row's accessible name. Nested brand
-    // titles would otherwise restore a tooltip over the scrolling title.
-    if (global.AgentBrand?.html) return global.AgentBrand.html(id, { title: harnessName(id) }).replace(/ title="[^"]*"/g, '');
-    return '<span class="agent-brand" data-agent-brand="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true">' +
-      '<path d="m12 3 8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10"/></svg></span>';
-  }
   function displayedHarnesses(row) {
     const ids = historyHarnesses(row);
     const selected = historicalHarnessId(row.draftAdapterId);
@@ -123,7 +116,7 @@
   let localRows = [], localLoad = null, localReady = false, localNext = null, localRestart = false;
   let accountRows = [], accountLoadAppend = false, accountReady = false, accountNext = null;
   let localCatalog = null, localRecords = new Map(), localAliases = new Set();
-  let accountDisplayLinks = new Map();
+  let accountDisplayLinks = new Map(), displayed = new Map();
   const cloudCacheKeys = new Map();
   let localError = '', accountError = '', localSlow = false, accountSlow = false;
   let localLoadAppend = false;
@@ -462,6 +455,7 @@
     nativeRefreshStarted = false; localRefreshPending = false; localError = '';
     ctx.chatNames?.clear();
     ctx.chatItems = retained.map(rememberChatName);
+    displayed.clear();
     if (!keepSelection) ctx.activeChatId = '';
     ctx.chatsLoading = !localReady && Boolean(historyOwner); accountError = '';
     closeChatMenu();
@@ -935,9 +929,7 @@ function _newChatRow() {
     const title = document.createElement('span'); title.className = 'ws-chat-title';
     const titleText = document.createElement('span'); titleText.className = 'ws-chat-title-text';
     title.appendChild(titleText);
-    const runtime = document.createElement('small');
-    runtime.className = 'ws-chat-runtime'; runtime.hidden = true;
-    b.append(dot, title, runtime);
+    b.append(dot, title);
     bindTitleScroll(row, title, titleText);
     b.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1068,6 +1060,22 @@ function _newChatRow() {
     return row;
   }
 
+  function runtimeLabel(names, draft) {
+    return (draft ? ctx.wsT('chat.harness.selected', '已选底座') + ' · ' : '') + names;
+  }
+
+  // Resolve the selected history entry even when its project is collapsed.
+  // An unexecuted composer selection must not change this conversation's marks.
+  function chatRuntimes() {
+    const id = ctx.activeChatId;
+    if (!id) return null;
+    const row = displayed.get(id) || ctx.chatItems.find(item => item.id === id) ||
+      ctx.chatItems.find(item => selectedChat(item.id, id) || item.historyAliasIds?.includes(id));
+    if (!row || hiddenRow(row) || hiddenDisplaySource(row)) return null;
+    const { ids, draft } = displayedHarnesses(row);
+    return { ids, label: runtimeLabel(ids.map(harnessName).join('、'), draft) };
+  }
+
 function _paintChatLocale(button) {
     const copy = button._localeChat;
     if (!copy) return;
@@ -1083,12 +1091,11 @@ function _paintChatLocale(button) {
     // the generic DOM adapter from interpreting the combined attribute text.
     button.setAttribute('data-user-attributes', 'title aria-label');
     const separator = global.SoduWorkI18n?.getLocale() === 'en-US' ? ', ' : '，';
-    const harnesses = (copy.draftHarness ? ctx.wsT('chat.harness.selected', '已选底座') + ' · ' : '') + copy.harnesses;
+    const harnesses = runtimeLabel(copy.harnesses, copy.draftHarness);
     button.setAttribute('aria-label', label + separator + status + (harnesses ? separator + harnesses : ''));
     // Long titles scroll within the row; retain details for screen readers
     // without a browser tooltip obscuring neighboring conversations.
     button.title = '';
-    button.querySelector('.ws-chat-runtime').title = '';
     const title = button.querySelector('.ws-chat-title-text') || button.querySelector('.ws-chat-title');
     if (title.textContent !== label) title.textContent = label;
   }
@@ -1102,7 +1109,6 @@ function _paintChatRow(row, c, isPinned) {
     const label = c.title || '未命名对话';
     const b = row.querySelector('.ws-chat');
     const dot = b.querySelector('.st-chat');
-    const runtime = b.querySelector('.ws-chat-runtime');
     const pin = row.querySelector('.ws-chat-pin');
     const more = row.querySelector('.ws-chat-more');
     const archive = row.querySelector('.ws-chat-archive');
@@ -1130,14 +1136,6 @@ function _paintChatRow(row, c, isPinned) {
     const linked = Boolean(c.taskId || (Array.isArray(c.taskIds) && c.taskIds.length) ||
       c.collaboration || c.mode === 'goal');
     b.dataset.taskSession = linked ? '1' : '0';
-    runtime.hidden = !harnesses.length;
-    const markup = harnesses.map(harnessIcon).join('');
-    if (runtime._harnessMarkup !== markup) {
-      runtime.innerHTML = markup;
-      runtime._harnessMarkup = markup;
-    }
-    runtime.setAttribute('aria-hidden', 'true');
-    runtime.setAttribute('data-user-attributes', 'title');
     pin.title = isPinned ? '取消置顶' : '置顶聊天';
     pin.hidden = Boolean(c.firstSend || c.forkId);
     pin.setAttribute('aria-label', pin.title);
@@ -1288,7 +1286,8 @@ function renderChats() {
     const available = groups ? [...groups.pinned, ...groups.recent, ...(groups.projects || []).flatMap(project => project.items)] : list;
     const placed = new Set(groups ? [...groups.pinned, ...(groups.projects || []).flatMap(project => project.items)]
       .map(item => item.id) : pins);
-    const displayed = new Map(displayRows(available, available, placed).map(item => [item.displaySlotId || item.id, item]));
+    // This also includes saved pins and project entries outside the current history page.
+    displayed = new Map(displayRows(available, available, placed).map(item => [item.displaySlotId || item.id, item]));
     const visible = items => items.filter(item => !hiddenRow(item)).flatMap(item => displayed.has(item.id) ? [displayed.get(item.id)] : []);
     const pinned = visible(groups ? groups.pinned : list.filter((item) => pins.has(String(item.id || ''))));
     const recent = visible(groups ? groups.recent : list.filter((item) => !pins.has(String(item.id || ''))));
@@ -1360,6 +1359,7 @@ function renderChats() {
     else if (!recent.length && !localError && !accountError) ctx._empty(ctx.chats, list.length ? '没有更多聊天' : '还没有聊天');
     if (ctx.openChatMenu && !ctx.openChatMenu.row?.isConnected) closeChatMenu();
     scroller.scrollTop = scrollTop;
+    global.ChatChrome?.refreshRuntimes?.();
   }
 function subscribeConversationPresence() {
     syncHistoryOwner();
@@ -1636,6 +1636,7 @@ function refreshAccountHistory({ initial = false, append = false, force = false 
     const next = String(id || '');
     if (ctx.activeChatId === next) return;
     ctx.activeChatId = next;
+    global.ChatChrome?.refreshRuntimes?.();
     global.WorkspaceNavigation?.chatChanged(next);
     for (const button of ctx.root?.querySelectorAll('.ws-chat') || []) {
       const selected = ctx.active === 'create' && (button.dataset.forkId ? global.LocalChatFork.selected(button.dataset.forkId) :
@@ -1647,7 +1648,7 @@ function refreshAccountHistory({ initial = false, append = false, force = false 
     }
   }
 
-  return { isDeviceHistory, prefetchLocalHistory, mountFirstSend: (id, host) => firstSends?.mount(id, host), setChats, upsertChat, removeChat, setActiveChat, pinStorageKey, legacyPinnedIds, pinnedIds, togglePinned, forgetPinned, deleteHistoryChat, archiveHistoryChat, rememberChatName, updateChatState, renameChat, closeChatMenu, openChatRename, chatMenuItem, _newChatRow, _paintChatLocale, _paintChatRow, _syncChatList, renderChats, subscribeConversationPresence, refreshConversationHistory, refreshLocalHistory };
+  return { isDeviceHistory, prefetchLocalHistory, mountFirstSend: (id, host) => firstSends?.mount(id, host), setChats, upsertChat, removeChat, setActiveChat, chatRuntimes, pinStorageKey, legacyPinnedIds, pinnedIds, togglePinned, forgetPinned, deleteHistoryChat, archiveHistoryChat, rememberChatName, updateChatState, renameChat, closeChatMenu, openChatRename, chatMenuItem, _newChatRow, _paintChatLocale, _paintChatRow, _syncChatList, renderChats, subscribeConversationPresence, refreshConversationHistory, refreshLocalHistory };
   }
   global.WorkspaceChatList = { create };
 })(window);
