@@ -273,7 +273,10 @@
   async function _queueAction(action, id, taskId) {
     if (currentSend() && sendingNow.id === id) return;
     if (action === 'history') { ctx._queueHistoryOpen = !ctx._queueHistoryOpen; _renderQueue(ctx._mount()); return; }
-    if (action === 'add') { ctx._openTaskPicker(); return; }
+    if (action === 'add') {
+      if (ctx._collabPicker?.open) { ctx._collabAction?.('picker-close'); return; }
+      ctx._openTaskPicker(); return;
+    }
     const entry = ctx._collabTasks.get(taskId);
     if ((action === 'start' || action === 'arrange') &&
         (!entry || entry.queueRemoved || entry.nativeTurn || taskState(entry) !== 'todo')) return;

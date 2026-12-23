@@ -293,6 +293,11 @@ if (typeof electron === 'string') {
       setup: { preferences: [{ key: 'region', label: '业务区域', type: 'text', required: true }] },
       dependencyReadiness: { requiredMcp: ['Orders'] },
       capabilities: { resources: [{ kind: 'reference', path: 'references/connections/Orders.mcp.json' }] } };
+    const catalog = window.soduWorkAPI.personalPlugins;
+    const originalList = catalog.list.bind(catalog);
+    catalog.list = async options => options?.versionChecksumsOnly
+      ? { ok: true, items: operations.includes('plugin-install') ? [{ checksum: installed.checksum }] : [] }
+      : originalList(options);
     window.soduWorkAPI.personalPlugins.connectionDraft = async (id, checksum, name) =>
       id === installed.pluginId && checksum === installed.checksum && name === 'Orders'
         ? { ok: true, name, text: orders.text } : { ok: false };
@@ -371,6 +376,7 @@ if (typeof electron === 'string') {
       async createPluginDraft(body) {
         if (body.instructions !== marker) throw Error('Wrong plugin payload');
         operations.push('plugin-install');
+        window.dispatchEvent(new CustomEvent('soduwork:plugins-changed', { detail: { pluginId: installed.pluginId } }));
         return { ok: true, plugin: structuredClone(installed) };
       },
       async personalPlugin(id) {
@@ -428,6 +434,7 @@ if (typeof electron === 'string') {
           pluginIdentity: kind + ':weekly', pluginRevision: (isSkill ? 'd' : 'e').repeat(64),
           at: submitted.at(-1).sentAt + 1 });
         artifacts.at(-1).pluginValidation = { state: ready ? 'ready' : 'pending' };
+        if (ready && !isSkill) artifacts.at(-1).pluginValidation.checksum = installed.checksum;
         for (const listener of listeners) listener({ ref: 'local', kind: ready ? 'plugin-validation' : 'settled',
           snapshot: snapshot() });
       },
@@ -719,6 +726,10 @@ if (typeof electron === 'string') {
     } else await click(choice('install'));
     await until(dialog + '?.innerText.includes("' + (skill ? '技能已安装并启用' : '插件已安装到本机') + '")');
     if (!skill) {
+      await until('document.querySelector("' + card + ' button:disabled")?.checkVisibility()');
+      assert.equal(await js('document.querySelector("' + card + ' button:disabled").textContent'), '已安装');
+      assert.equal(await js('!!document.querySelector("' + review + '")'), false);
+      await capture('plugin-setup-installed');
       await click(choice('setup'));
       await type('#nchatInput', 'sample-region');
       await click('#nchatSend');

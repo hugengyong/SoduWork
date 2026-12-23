@@ -306,7 +306,7 @@ html[data-desk-panel='workspace'] .work-composer .wc-input:focus-visible{outline
 #cpTask .work-composer.cp-box:focus-within{
   box-shadow:var(--starter-shadow),0 0 0 2px color-mix(in srgb,var(--ink-3) 8%,transparent)
 }
-#cpTask .cp-box>.wc-input{min-height:clamp(98px,12vh,116px);padding:20px 21px 7px}
+#cpTask .cp-box>.wc-input{min-height:clamp(82px,10vh,100px);padding:20px 21px 7px}
 #cpTask .cp-box>.wc-placeholder-rail{top:20px;left:21px}
 #cpTask .cp-box>.wc-placeholder-rail .wc-placeholder-title{font-size:var(--ui-font-15,15px)}
 #cpTask .cp-box>.wc-toolbar{border-top:0;border-radius:0 0 20px 20px;padding-block:6px 12px}

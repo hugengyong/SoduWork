@@ -562,8 +562,11 @@ function builtinPlugins(app, ids) {
   return items;
 }
 
-function catalog(app, includeDisabled) {
+function catalog(app, includeDisabled, versionChecksumsOnly = false) {
   const personal = read(app).plugins.filter((item) => includeDisabled || item.enabled !== false);
+  // Chat needs all installed versions, without loading built-ins or returning draft bodies.
+  if (versionChecksumsOnly) return personal.flatMap(plugin =>
+    (plugin.versions || []).map(({ checksum }) => ({ checksum })));
   return [...builtinPlugins(app), ...personal].map((item) => publicPlugin(item, false)).filter(Boolean);
 }
 
@@ -653,7 +656,7 @@ async function exportToFile(app, dialog, pluginId) {
 
 function preflight(raw) {
   const version = build(raw);
-  if (version.body.template === 'app') return {ok:true,sourceKind:'personal',manifest:version.manifest,workflow:version.workflow,
+  if (version.body.template === 'app') return {ok:true,sourceKind:'personal',checksum:version.checksum,manifest:version.manifest,workflow:version.workflow,
     capabilities:version.capabilities,simulation:version.capabilities.simulation,checks:[
       {key:'schema',label:'即用声明与页面入口有效',ok:true},
       {key:'resources',label:'随包资源已收集并通过完整性校验',ok:true},
@@ -661,7 +664,7 @@ function preflight(raw) {
         {key:'storage-location',label:version.body.jiyong.storage?.location==='cloud'?'云端数据声明有效；数据库按包名及账号自动开通':'数据本地化：使用宿主 SQLite',ok:true}]:[]),
       {key:'secret',label:'包内配置未发现禁止内置的凭据',ok:true},
     ]};
-  return { ok: true, sourceKind: 'personal', manifest: version.manifest, workflow: version.workflow,
+  return { ok: true, sourceKind: 'personal', checksum: version.checksum, manifest: version.manifest, workflow: version.workflow,
     capabilities: version.capabilities, simulation: version.capabilities.simulation, checks: [
       { key: 'schema', label: '个人插件结构完整', ok: true },
       { key: 'inputs', label: '公开参数可生成任务表单且不收集凭据', ok: true },
@@ -893,7 +896,8 @@ function install({ app, ipcMain, dialog, safeStorage, identityOf, fetchImpl }) {
   ipcMain.handle('personal-plugin-choose-package', event => require('./plugin-package-picker').choose(
     dialog, app, require('electron').BrowserWindow.fromWebContents(event.sender)));
   ipcMain.handle('personal-plugin-list', async (_event, options) => ({ ok: true,
-    items: await require('./personal-plugin-catalog-worker.cjs').catalog(app, Boolean(options && options.includeDisabled)) }));
+    items: await require('./personal-plugin-catalog-worker.cjs').catalog(app, Boolean(options?.includeDisabled),
+      options?.versionChecksumsOnly === true) }));
   ipcMain.handle('personal-plugin-get', (_event, pluginId) => ({ ok: true, plugin: get(app, pluginId) }));
   ipcMain.handle('personal-plugin-connection-draft', async (event, pluginId, checksum, name) => {
     try {

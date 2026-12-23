@@ -70,15 +70,19 @@ async function validateFile(handle, file, app, preflight) {
       file, profile: app?.getPath?.('userData'), skillRuntimeEntry, readOnly: Boolean(preflight) });
   } catch (error) { throw Object.assign(error, { retryable: true }); }
   if (!draft.ok) throw draft;
+  let checksum = draft.checksum;
   if (preflight && draft.kind !== 'skill') {
     const checked = await preflight(draft.body);
     const failures=(checked?.checks || []).filter(row=>row.ok===false);
     if(!checked?.ok || failures.length)throw Error(failures.map(row=>row.label || row.key).join('; ') || 'Static package validation failed');
+    checksum = checked.checksum;
   }
   const [fresh] = await candidates.collectAsync(outputRoot(handle), { files: [{ path: file.path }] });
   if (!fresh || fresh.pluginRevision !== file.pluginRevision) {
     throw Object.assign(Error('插件草稿或资源正在更新，请稍后重新检查'), { code: 'EAGAIN', retryable: true });
   }
+  // The installation checksum covers the normalized package, unlike the file revision.
+  return checksum;
 }
 // Restored drafts have no in-memory generation receipt. This read-only path can
 // validate bytes for review, but never owns a model callback or launches repair.
@@ -97,16 +101,18 @@ async function inspect({handle, snapshot, files: indexedFiles, app, preflight} =
     const stored=new Map(records(handle).map(row=>[row.relative,row]));
     const rows=[];
     for(const file of files.filter(file=>!file.pluginSuperseded)) {
+      // Earlier hosts marked packages ready without the normalized install checksum.
       const known=[...remote,stored.get(file.relative)].find(row=>row?.relative===file.relative &&
-        row.revision===file.pluginRevision && completedReceipt(row));
+        row.revision===file.pluginRevision && completedReceipt(row) &&
+        (row.state !== 'ready' || row.checksum || file.skillPackage || preflight));
       if(known){rows.push(known);continue;}
       if(!current() || activeGates.has(handle) || handle.inFlight?.())return remote;
-      let issue, retryable;
-      try { await validateFile(handle, file, app, preflight); }
+      let issue, retryable, checksum;
+      try { checksum = await validateFile(handle, file, app, preflight); }
       catch (error) { issue = diagnostic(file,error); retryable = error.retryable; }
       if(!current() || activeGates.has(handle) || handle.inFlight?.())return remote;
       const row={relative:file.relative,revision:file.pluginRevision,state:retryable?'pending':issue?'invalid':'ready',attempt:0,
-        ...(issue?{diagnostic:issue}:{})};
+        ...(checksum ? { checksum } : {}), ...(issue?{diagnostic:issue}:{})};
       stored.set(file.relative,row);rows.push(row);
       while(stored.size>64)stored.delete(stored.keys().next().value);
     }
@@ -178,9 +184,9 @@ async function begin({handle, app, identity, logicalOwner, outputSnapshot, selec
   const gateToken={};activeGates.set(handle,gateToken);
   // Keep failed result cards tied to packages observed by this gate, even if their bytes change during the check.
   const checkedDrafts = new Map();
-  const put=(file,state,attempt,issue)=>{
+  const put=(file,state,attempt,issue,checksum)=>{
     store.set(file.relative,{relative:file.relative,revision:file.pluginRevision,state,attempt,
-      ...(issue ? {diagnostic:issue} : {})});
+      ...(checksum ? { checksum } : {}), ...(issue ? {diagnostic:issue} : {})});
     if (file.pluginIdentity) {
       // Anonymous candidates use a local path as their identity. Publish only their exact revision.
       const identity = /^(?:key|name|skill):/.test(file.pluginIdentity) ? file.pluginIdentity : '';
@@ -235,9 +241,9 @@ async function begin({handle, app, identity, logicalOwner, outputSnapshot, selec
           if(!current())return stopped();
           put(file,'checking',attempt);checks++;
           try {
-            await validateFile(handle,file,app,preflight);
+            const checksum = await validateFile(handle,file,app,preflight);
             if(!current())return stopped();
-            put(file,'ready',attempt);
+            put(file,'ready',attempt,undefined,checksum);
           } catch(error) {
             if(!current())return stopped();
             if (error.retryable) {

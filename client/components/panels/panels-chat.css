@@ -451,8 +451,8 @@ html[data-flow-visible] .nqueue-toolbar button[data-queue-action="add"]{box-shad
 .nqueue-stack.is-empty .nqueue-add-dock{right:auto;left:50%;margin-left:-44px}
 .compose-panel[data-stage='compose'] .cp-requirement-dock{z-index:1;flex:none;margin-bottom:-17px}
 .cp-requirement-picker{position:fixed;z-index:120;pointer-events:none}
-.cp-requirement-picker .ncollab-picker{bottom:0;min-height:0;max-height:100%;overflow-y:auto}
-.cp-requirement-picker .ncollab-picker-list{flex:none;max-height:240px}
+.cp-requirement-picker .ncollab-picker{bottom:0;height:auto;min-height:250px;max-height:min(520px,calc(100% - 8px));overflow:hidden}
+.cp-requirement-picker .ncollab-picker-list{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto}
 @media(pointer:coarse){.nqueue-stack.is-empty .nqueue-add-dock{margin-left:-54px}}
 .nqueue-items{margin:0 14px;padding-top:2px;border:1px solid var(--line);border-bottom:0;border-radius:16px 16px 0 0;background:var(--bg-0);max-height:min(156px,22vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .nqueue-items:empty{display:none}
@@ -514,6 +514,7 @@ html[data-flow-visible] .nqueue-toolbar button[data-queue-action="add"]{box-shad
 .nqueue-receipt button{font:inherit;font-size:max(var(--font-min-readable, 14.5px), 12px);color:var(--accent);border:0;border-radius:6px;background:transparent;padding:5px 8px;cursor:pointer}
 .nqueue-receipt button.nqueue-rework-action{background:var(--action-primary,var(--accent));color:var(--action-on-primary,#fff);font-weight:600}
 .nqueue-history{max-height:min(112px,18vh);overflow:auto;overscroll-behavior:contain;margin:0 14px;padding:0 12px;border-inline:1px solid var(--line);border-top:1px solid var(--line);background:var(--bg-0)}
+.nqueue-goal-slot:not(:has(> .wi-rail.show)) + .nqueue-items:empty + .nqueue-history{border-radius:16px 16px 0 0}
 .nqueue-items,.nqueue-paused,.nqueue-history,.nqueue-editor{pointer-events:auto}
 @media(max-width:720px){.nqueue-action-label{display:none}.nqueue-items,.nqueue-history{margin-inline:8px}.nqueue-receipt{flex-wrap:wrap;gap:4px 8px}.nqueue-receipt small{order:3;flex-basis:100%;padding-left:21px}.nqueue-add-dock{right:24px}}
 @media(prefers-reduced-motion:reduce){.nqueue-toolbar button[data-queue-action="add"],.nqueue-grip>span,.nqueue-row>.nqueue-send-now{transition:none}}

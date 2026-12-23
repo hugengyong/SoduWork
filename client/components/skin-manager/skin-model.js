@@ -30,7 +30,7 @@ const SKINS = new Proxy({}, {
 });
 
 function currentVisualStyle() {
-  return cfg.visualStyle === 'minimal' ? 'minimal' : 'flow';
+  return cfg.visualStyle === 'flow' ? 'flow' : 'minimal';
 }
 
 /* Current skin ID. */

@@ -589,7 +589,7 @@
     '连接测试可能产生用量': 'Connection tests may incur usage',
     '暂无可用模型': 'No models available',
     '密钥保存后只显示配置状态，不回显明文': 'Saved keys are hidden; only their configuration status is shown',
-    '展开最近任务': "Expand recent issues", '工作区导航与会话': 'Workspace navigation and conversations', '工作区快捷导航': 'Workspace shortcuts',
+    '展开最近任务': "Expand recent tasks", '工作区导航与会话': 'Workspace navigation and conversations', '工作区快捷导航': 'Workspace shortcuts',
     '异步任务查询路径': 'Async task status path', '当前使用这个模型的个人 Key': 'Using your personal key for this model',
     '打开我的设置': 'Open my settings', '拖动调整菜单宽度': 'Drag to resize the sidebar',
     '按输出类型分流；图片和视频模型不会进入普通聊天或派活。': "Models are grouped by output type. Image and video models are excluded from chat and issue assignment.",

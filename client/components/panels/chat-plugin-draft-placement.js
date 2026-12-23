@@ -53,6 +53,25 @@
     // as the latest unrelated reply's output.
     return owner ? messages.filter(node => belongs(node, owner) && node.dataset.deliveryFinal === 'true').at(-1) || null : null;
   }
-  global.ChatPluginDraftPlacement = { target, ownerIndex, matchesOwner };
+  function installChecksum(file) {
+    if (file?.pluginDraft && !file.skillPackage && !file.pluginSuperseded && !file.versionId && !file.taskId &&
+        file.pluginValidation?.state === 'ready' && file.pluginInstallable !== false) return file.pluginValidation.checksum;
+  }
+  async function withInstallState(files, plugins) {
+    if (!plugins?.list) return files;
+    // The host checksum includes key, version and resources. A changed draft with the
+    // same version must still reach the conflict check when the user reviews it.
+    const installed = new Set();
+    try {
+      const catalog = await plugins.list({ includeDisabled: true, versionChecksumsOnly: true });
+      if (catalog?.ok === false || !Array.isArray(catalog?.items)) return files;
+      for (const row of catalog.items) if (row?.checksum && !row.builtIn) installed.add(row.checksum);
+    } catch { return files; } // A failed refresh is not evidence of removal.
+    return files.map(file => {
+      const checksum = installChecksum(file);
+      return checksum ? { ...file, pluginInstalled: installed.has(checksum) } : file;
+    });
+  }
+  global.ChatPluginDraftPlacement = { target, ownerIndex, matchesOwner, installChecksum, withInstallState };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.ChatPluginDraftPlacement;
 })(typeof window !== 'undefined' ? window : globalThis);

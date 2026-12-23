@@ -433,6 +433,91 @@ test('opening a historical image by its ordinary ID avoids loading the entire ou
   assert.equal((await runtime.action(session, 'historical', artifactId, 'image-full', {})).ok, false);
 });
 
+test('inline thumbnails reuse only resized pixels after verifying the current file and scope', async t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'soduwork-thumbnails-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const file = path.join(cwd, 'shot.png');
+  fs.writeFileSync(file, 'pixel-a');
+  let authorized = true, decodes = 0, opaque = true, width = 1920;
+  const session = { cwd, sessionId: 'first', historyArtifacts: {
+    authorize() { if (!authorized) throw Error('unauthorized'); },
+    findImage: artifactId => ({ artifactId, path: file }), verify: () => true,
+  } };
+  const nativeImage = { createFromBuffer(bytes) {
+    decodes++;
+    return {
+      isEmpty: () => false, getSize: () => ({ width, height: 1080 }),
+      resize(options) {
+        assert.equal(options.width, 720);
+        return { toBitmap: () => Buffer.from([1, 2, 3, opaque ? 255 : 0]),
+          toJPEG: () => Buffer.from('jpeg:' + bytes), toPNG: () => Buffer.from('png:' + bytes) };
+      },
+    };
+  } };
+  const read = (mode = 'image') => runtime.action(session, 'ref', 'shot', mode, { nativeImage });
+  const preview = await read();
+  assert.equal(preview.mimeType, 'image/jpeg');
+  assert.equal(Buffer.from(preview.data, 'base64').toString(), 'jpeg:pixel-a');
+  assert.deepEqual(await read(), preview);
+  assert.equal(Buffer.from((await read('image-full')).data, 'base64').toString(), 'pixel-a');
+  assert.equal(decodes, 1);
+  authorized = false;
+  await assert.rejects(read(), /unauthorized/);
+  authorized = true;
+  session.sessionId = 'second';
+  await read();
+  assert.equal(decodes, 2, 'another session cannot inherit a cached preview');
+  opaque = false;
+  fs.writeFileSync(file, 'pixel-b');
+  const changed = await read();
+  assert.equal(changed.mimeType, 'image/png');
+  assert.equal(Buffer.from(changed.data, 'base64').toString(), 'png:pixel-b');
+  width = 50000;
+  fs.writeFileSync(file, 'pixel-c');
+  assert.equal((await read()).ok, false, 'the pixel limit still applies');
+});
+
+test('a gallery drops bytes if the owner or file changes during an asynchronous read', async t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'soduwork-gallery-read-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const file = path.join(cwd, 'shot.png');
+  fs.writeFileSync(file, 'before');
+  const session = { cwd, deliveryOwner: 'first', historyArtifacts: {
+    authorize() {}, findImage: artifactId => ({ artifactId, path: file }), verify: () => true,
+  } };
+  const open = fs.promises.open;
+  let change;
+  t.mock.method(fs.promises, 'open', async (...args) => {
+    const fd = await open(...args);
+    if (args[0] === file) {
+      const read = fd.read.bind(fd);
+      fd.read = async (...args) => { const result = await read(...args); change(); return result; };
+    }
+    return fd;
+  });
+  const preview = () => runtime.action(session, 'ref', 'shot', 'image', {});
+  change = () => { session.deliveryOwner = 'second'; };
+  await assert.rejects(preview(), { code: 'ARTIFACT_SOURCE_CHANGED' });
+  change = () => fs.appendFileSync(file, 'new');
+  await assert.rejects(preview(), /成果文件已改变/);
+});
+
+test('inline animated images and small PNGs keep their original bytes', async t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'soduwork-inline-media-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64');
+  const session = { cwd, historyArtifacts: {
+    authorize() {}, findImage: artifactId => ({ artifactId, path: path.join(cwd, artifactId) }), verify: () => true,
+  } };
+  const nativeImage = { createFromBuffer() { assert.fail('unnecessary main process decode'); } };
+  for (const [name, bytes] of [['one.gif', Buffer.from('GIF89a')], ['two.webp', Buffer.from('RIFF')], ['three.png', png]]) {
+    fs.writeFileSync(path.join(cwd, name), bytes);
+    const reply = await runtime.action(session, 'ref', name, 'image', { nativeImage });
+    assert.equal(reply.mimeType, 'image/' + name.split('.')[1]);
+    assert.deepEqual(Buffer.from(reply.data, 'base64'), bytes);
+  }
+});
+
 test('the image index still rejects unlisted, deleted and out-of-workspace files', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'soduwork-image-boundary-'));
   try {

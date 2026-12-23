@@ -141,6 +141,10 @@
   };
   const wsT = (key, fallback) => global.SoduWorkI18n && typeof global.SoduWorkI18n.t === 'function'
     ? global.SoduWorkI18n.t(key, fallback) : fallback;
+  const recentChatsTitle = collapsed => wsT(
+    collapsed ? 'recentChatsExpand' : 'recentChatsCollapse',
+    collapsed ? '展开最近任务' : '收起最近任务',
+  );
   const navLabel = (key) => wsT('nav.' + key, META[key] ? (META[key][2] || META[key][0]) : key);
   const settingsLabels = { settings: '通用设置', memory: '个人记忆', archive: '归档管理', agents: '引擎管理', cloud: '云端环境' };
   const navLabelHtml = (key) => {
@@ -545,7 +549,7 @@
     const text = {
       '#wsBack span': wsT('backHome', '返回主页'),
       '#wsPinnedToggle span': wsT('pinned', '置顶'),
-      '#wsChatsToggle span': wsT('recentChats', '最近聊天'),
+      '#wsChatsToggle span': wsT('recentChats', '最近任务'),
       '#wsRecentToggle span': wsT('recentTasks', '最近需求'),
       '#wsHubState span': wsT('shell.offline', '服务连接已中断'),
       '#wsRetry': wsT('shell.retry', '重试'),
@@ -554,6 +558,8 @@
       const node = root.querySelector(selector);
       if (node && node.textContent !== text[selector]) node.textContent = text[selector];
     });
+    const chatToggle = root.querySelector('#wsChatsToggle');
+    if (chatToggle) chatToggle.title = recentChatsTitle(chatToggle.getAttribute('aria-expanded') !== 'true');
     const chatNav = root.querySelector('.ws-new-chat');
     if (chatNav) {
       chatNav.setAttribute('aria-label', navLabel('create'));
@@ -596,8 +602,8 @@
           '<div class="ws-list-body" id="wsPinnedChats"></div></section>' +
         /* Navigation, pins and chats share scrolling. */
         '<section class="ws-list ws-chats ws-chat-group" id="wsChatsBox">' +
-          '<button class="ws-section-toggle" id="wsChatsToggle" type="button" aria-expanded="true" aria-controls="wsChats" title="收起最近聊天">' +
-            '<span>最近聊天</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg></button>' +
+          '<button class="ws-section-toggle" id="wsChatsToggle" type="button" aria-expanded="true" aria-controls="wsChats" title="收起最近任务">' +
+            '<span>最近任务</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg></button>' +
           '<div class="ws-list-body" id="wsChats"></div></section>' +
         '</div>' +
         '<section class="ws-list ws-recent is-collapsed" id="wsRecentBox">' +
@@ -646,13 +652,13 @@
     renderChats();
     // Presentation preferences belong to the groups, not to a history snapshot.
     // Keep the mounted lists alive while collapsed so streaming and pinning stay in sync.
-    function wireChatGroup(toggleId, key, label) {
+    function wireChatGroup(toggleId, key, label, titleFor) {
       const toggle = root.querySelector('#' + toggleId);
       const body = root.querySelector('#' + toggle.getAttribute('aria-controls'));
       const setCollapsed = (collapsed) => {
         body.hidden = collapsed;
         toggle.setAttribute('aria-expanded', String(!collapsed));
-        toggle.title = (collapsed ? '展开' : '收起') + label;
+        toggle.title = titleFor ? titleFor(collapsed) : (collapsed ? '展开' : '收起') + label;
       };
       let collapsed = false;
       try { collapsed = localStorage.getItem(key) === '1'; } catch (_e) { /* Storage may be unavailable. */ }
@@ -663,7 +669,7 @@
       });
     }
     wireChatGroup('wsPinnedToggle', 'soduwork_work_ws_pinned_collapsed', '置顶');
-    wireChatGroup('wsChatsToggle', 'soduwork_work_ws_chats_collapsed', '最近聊天');
+    wireChatGroup('wsChatsToggle', 'soduwork_work_ws_chats_collapsed', '最近任务', recentChatsTitle);
     const recentBox = root.querySelector('#wsRecentBox');
     const recentToggle = root.querySelector('#wsRecentToggle');
     const setRecentCollapsed = (collapsed) => {

@@ -299,7 +299,8 @@ export default function Clients() {
 function ClientDetail({ client, onClose, onChanged }) {
   useLocale()
   const [d, setD] = useState(null)
-  const [notice, setNotice] = useState('')
+  const [noticeDraft, setNoticeDraft] = useState(null)
+  const notice = noticeDraft?.text ?? ''
   const [owner, setOwner] = useState(client.ownerUserId || '')
   const [pendingActions, setPendingActions] = useState([])
   const busy = pendingActions.length > 0
@@ -324,6 +325,7 @@ function ClientDetail({ client, onClose, onChanged }) {
     detailScope.current = scope
     pushLock.current = false
     setD(null)
+    setNoticeDraft(null)
     setPairingToken('')
     setPendingActions([])
     api.clientDetail(client.id)
@@ -373,15 +375,16 @@ function ClientDetail({ client, onClose, onChanged }) {
     const scope = detailScope.current
     if (!scope) return false
     pushLock.current = true
-    ++scope.revision
     const finish = beginAction(label)
     try {
       const r = await api.pushClient(client.id, body)
       if (detailScope.current !== scope) return false
-      ++scope.revision
-      // The successful response confirms persistence, not that the device rendered it.
-      if (body?.type === 'config.patch') setD(previous => ({ ...(previous || client),
-        config: { ...(previous?.config || {}), ...body.patch } }))
+      // Only a persisted config change supersedes a pending detail read.
+      if (body?.type === 'config.patch') {
+        ++scope.revision
+        setD(previous => ({ ...(previous || client),
+          config: { ...(previous?.config || {}), ...body.patch } }))
+      }
       const delivered = Boolean(r?.delivered)
       if (delivered) {
         toast(tx("已下发（在线，已送达）"))
@@ -525,11 +528,14 @@ function ClientDetail({ client, onClose, onChanged }) {
             <section className="client-detail-section client-detail-notice"><div className="client-detail-section-head"><label className="f-lbl">{tx("发送即时通知")}</label></div>
               <p className="muted">{tx("仅发送给在线设备，离线设备不会自动排队。")}</p>
               <div className="client-detail-input-action">
-                <input className="f-in" value={notice} onChange={(e) => setNotice(e.target.value)} placeholder={tx("例：请重启一下 SoduWork 更新配置")} />
+                <input className="f-in" value={notice} onChange={(e) => setNoticeDraft({ text: e.target.value })} placeholder={tx("例：请重启一下 SoduWork 更新配置")} />
                 <button className="btn btn-primary" disabled={pendingActions.includes('notice') || !notice.trim()} onClick={async () => {
                   const text = notice.trim()
                   if (!text) return
-                  if (await push({ type: 'notice', text }, 'notice')) setNotice('')
+                  if (await push({ type: 'notice', text }, 'notice')) {
+                    // Retyping the same text while sending still creates a new draft.
+                    setNoticeDraft(current => current === noticeDraft ? null : current)
+                  }
                 }}><Icon name="send" />{tx("发送")}</button>
               </div>
             </section>

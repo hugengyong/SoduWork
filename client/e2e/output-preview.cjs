@@ -25,9 +25,9 @@ async function run(){
   fs.writeFileSync(path.join(work,'source.js'),'const answer = 1;\nconsole.log(answer);\n');
   const artifacts=[['image','preview.png','image'],['markdown','report.md','document'],['second','second.md','document'],['source','source.js','file']]
     .map(([artifactId,name,kind])=>({artifactId,name,relative:name,kind,path:path.join(work,name),at:1,primary:true,changedInTurn:artifactId==='image',size:fs.statSync(path.join(work,name)).size}));
-  const fixture={cwd:work,outputSnapshot:()=>({delivery:{items:artifacts}})};
-  require('../main/agent-runtime/pi-session-bridge').get=ref=>ref==='preview-fixture'?fixture:null;
-  require('../main/pi-session/ipc').install({app,ipcMain,BrowserWindow,identityOf:()=>null,capabilityGrantsOf:()=>[]});
+  const fixture={cwd:work,sessionId:'preview-fixture',outputSnapshot:()=>({delivery:{items:artifacts}})};
+  const session={get:ref=>ref===fixture.sessionId?fixture:null};
+  require('../main/pi-session/artifact-ipc').install({app,ipcMain,BrowserWindow,session,workDir:()=>root});
   server=require('node:http').createServer((req,res)=>{
     const url=new URL(req.url,'http://fixture');
     const image=url.pathname.endsWith('image1234'),name=image?'preview.png':'report.md';
@@ -47,7 +47,9 @@ async function run(){
   win.webContents.on('console-message',(_e,level,message)=>{if(level>=3)report.console=(report.console||[]).concat(message);});
   await win.loadFile(path.join(__dirname,'fixtures/output-preview.html'));
   await win.webContents.executeJavaScript('configure('+JSON.stringify(runtime.decorate('preview-fixture',{items:artifacts}))+')');
-  await until('document.querySelector("#list .noutput-image img")?.naturalWidth===1440');
+  await until('document.querySelector("#list .noutput-image img")?.naturalWidth > 0');
+  assert.deepEqual(await win.webContents.executeJavaScript('Array.from(document.querySelectorAll("#list .noutput-image img"), img => [img.naturalWidth, img.naturalHeight])'),
+    [[720,450]], 'the inline thumbnail preserves the aspect ratio of the full-resolution image');
   assert.equal(await win.webContents.executeJavaScript('document.querySelectorAll("#list .noutput-image-caption").length'),0,
     'the conversation displays the authorized image without a filename caption');
   await until('document.querySelector(".ncw-image img")?.naturalWidth===1440');

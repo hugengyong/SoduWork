@@ -1057,15 +1057,18 @@
     !file?.matePlugin && basename(file?.relative || file?.name || file?.path).toLowerCase() === 'soduwork-plugin-draft.json');
   // One install entry per plugin; revisions belong to their own turn's final reply.
   const pluginIdentityOf = file => String(file && file.pluginIdentity || '') || key(file);
+  const installedDraft = file => file.pluginInstalled === true && !file.skillPackage &&
+    file.pluginValidation?.state === 'ready' && file.pluginInstallable !== false;
   function supersededDraftCard(node, files) {
     if (!node.classList || !node.classList.contains('nplugin-draft')) return false;
     const identity = node.getAttribute('data-plugin-draft-identity') || '';
     if (!identity) return false;
-    // A pending or rejected card has no install button, but still has its file key.
+    // Installed and unverified cards retain their file key without an install action.
     const cardKey = node.getAttribute('data-install-plugin-draft') || node.querySelector('[data-install-plugin-draft]')?.dataset.installPluginDraft ||
       node.dataset?.chatNode?.slice('plugin-draft:'.length) || '';
     const candidates = asFiles(files).filter(file => isPluginDraft(file) && !file.pluginSuperseded && pluginIdentityOf(file) === identity);
-    return candidates.length > 0 && !candidates.some(file => key(file) === cardKey);
+    const installed = node.dataset?.pluginInstalled === 'true';
+    return candidates.length > 0 && !candidates.some(file => key(file) === cardKey && installedDraft(file) === installed);
   }
   function failedPluginDrafts(root, files, ref, snapshot) {
     const failure = snapshot.execution?.turnQueue?.failure;
@@ -1103,11 +1106,13 @@
       const validation = file.pluginValidation || { state: 'pending' };
       const validationKey = JSON.stringify(validation);
       const installable = validation.state === 'ready' && file.pluginInstallable !== false;
-      const sameRevision = old && (old.dataset.pluginDraftRevision || old.dataset.pluginDraftAt) === revision &&
+      const installed = installedDraft(file);
+      const reusable = old && (old.dataset.pluginInstalled === 'true') === installed;
+      const sameRevision = reusable && (old.dataset.pluginDraftRevision || old.dataset.pluginDraftAt) === revision &&
         old.dataset.pluginDraftValidation === validationKey;
       if (owned === false) continue;
       if (owned) owned.dataset.installOnly = 'true';
-      if (owned === null && old && (sameRevision || !file.pluginRevision)) {
+      if (owned === null && reusable && (sameRevision || !file.pluginRevision)) {
         const previousMessage = old.closest('.nmsg.ai');
         if (previousMessage && draftPlacement?.matchesOwner(old, previousMessage, snapshot) === false) {
           root.appendChild(old); old.dataset.pluginDraftHistorical = 'true';
@@ -1148,8 +1153,20 @@
         : validation.state === 'repairing' ? '\u6b63\u5728\u4fee\u590d\u63d2\u4ef6\u8349\u7a3f' : '\u6b63\u5728\u68c0\u67e5\u63d2\u4ef6\u8349\u7a3f';
       copy.append(label, hint);
       const install = root.ownerDocument.createElement('button'); install.type = 'button';
-      install.className = 'btn-mini primary'; install.dataset.installPluginDraft = key(file);
-      install.dataset.pluginDraftRef = ref; install.textContent = '检查并安装';
+      install.className = 'btn-mini primary';
+      if (installed) {
+        // Only actionable buttons participate in the creation dialogue's auto-open and hide logic.
+        card.dataset.pluginInstalled = 'true';
+        install.disabled = true;
+        for (const [node, text] of [[install, '已安装'], [hint, '插件已安装到本机。']]) {
+          node.setAttribute('data-i18n', text);
+          node.setAttribute('data-i18n-source', text);
+          node.textContent = global.SoduWorkI18n?.translateText?.(text) || text;
+        }
+      } else {
+        install.dataset.installPluginDraft = key(file);
+        install.dataset.pluginDraftRef = ref; install.textContent = '检查并安装';
+      }
       const error = root.ownerDocument.createElement('p'); error.className = 'nplugin-draft-error'; error.setAttribute('role', 'alert'); error.hidden = true;
       if (validation.diagnostic) {
         const issue = validation.diagnostic;
@@ -1318,6 +1335,13 @@
           if (!explicit && !historyMedia && entries.every(file => !file)) return;
           const group = doc.createElement('div');
           group.className = 'noutput-gallery nmedia-group';
+          if (snapshot.devicePage && !historyImagesLoading && snapshot.execution?.canContinueOnDevice) {
+            const retry = doc.createElement('button');
+            retry.type = 'button'; retry.className = 'sw-btn'; retry.dataset.deviceDetails = '';
+            retry.textContent = global.SoduWorkI18n?.translateText?.('加载工具记录和附件') || '加载工具记录和附件';
+            (code.hasAttribute('data-local-media-declaration') ? code : code.parentElement).replaceWith(retry);
+            return;
+          }
           if (declaration.type === 'gallery' && entries.length > 1) group.classList.add('nmedia-grid');
           const revisions = [];
           const shown = messageMedia(seen, message);
@@ -1336,6 +1360,8 @@
                 caption.textContent = (global.SoduWorkI18n?.translateText?.('执行时预览') || '执行时预览') + ' · ' + file.name;
                 group.append(caption);
               }
+            } else if (historyImagesLoading && !video && global.ChatMedia?.placeholder) {
+              group.append(global.ChatMedia.placeholder(doc));
             } else {
               const missing = doc.createElement('span');
               missing.className = 'noutput-image-missing'; missing.setAttribute('role', 'status');
@@ -1488,19 +1514,26 @@
         if (target && owns(target, file) && claimInlineMedia(file, shown)) target.appendChild(videoCard(doc, file, ref));
       });
   }
-  async function taskAttachment(file, hub) {
-    const rows=await hub.listAttachments(file.taskId);
+  async function taskAttachment(file, hub, pending) {
+    // A visible gallery often contains several outputs from the same task.
+    // Share only a pending list call. A retry always obtains fresh tickets.
+    let request = pending?.get(file.taskId);
+    if (!request) {
+      request = Promise.resolve(hub.listAttachments(file.taskId)).finally(() => pending?.delete(file.taskId));
+      pending?.set(file.taskId, request);
+    }
+    const rows = await request;
     const row=(rows||[]).find(item=>item.id===file.attachmentId && isOutput(item));
     if(!row || !/^\/(?:api\/v1\/)?attachments\/[^/?#]+\?/.test(row.url||'')) throw Error('这份成果暂时不可用，请刷新后重试');
     return {...row,url:hub.attachmentUrl(row)};
   }
-  async function readPreview(file, api, ref, mode='read', current = () => true) {
+  async function readPreview(file, api, ref, mode='read', current = () => true, pending) {
     if (file.cloudPending && !file.processEvidence) {
       file = await materialize(file, api, ref, { previewOnly: true });
       if (!current()) return { ok: false };
     }
     if (file.taskId && file.attachmentId) {
-      const row = await taskAttachment(file,global.SoduWorkAPI);
+      const row = await taskAttachment(file,global.SoduWorkAPI, pending);
       if (!current()) return { ok: false };
       if (mode === 'preview' && isVideo(file)) {
         const url = String(row.url || '');
@@ -1546,8 +1579,8 @@
     return () => owner.isConnected && owner.dataset.outputScope === options.ref &&
       owner.dataset.outputVersion === version && owner.dataset.outputSource === source && scope === global.SoduWorkAPI?.taskStorageKey?.('ops');
   }
-  // History and evidence galleries share the same full-resolution preview
-  // bridge. Keep only nearby cards eligible, including while waiting for a slot.
+  // Inline galleries need only a thumbnail. The workbench and copy action
+  // request the original independently, after checking access again.
   let imageQueue;
   function hydrateImages(root, files, options = {}) {
     if (global.ChatMedia) {
@@ -1555,6 +1588,7 @@
       const cards = root.querySelectorAll('[data-output-image] .nmedia-item');
       if (!cards.length) return;
       const queue = imageQueue ||= global.ChatMedia.createImageQueue(global), index = new Map();
+      const pendingLists = new Map();
       for (const file of asFiles(files)) if (!index.has(key(file))) index.set(key(file), file);
       cards.forEach(node => {
         const owner = node.closest('[data-output-image]');
@@ -1566,7 +1600,7 @@
         owner.onkeydown = event => { if (event.target === owner && ['Enter', ' '].includes(event.key)) { event.preventDefault(); owner.click(); } };
         global.ChatMedia.load(node, () => current() ? queue.enqueue(node, async () => {
           if (!current()) return '';
-          const reply = await readPreview(file, options.api, options.ref, 'image-full', current);
+          const reply = await readPreview(file, options.api, options.ref, 'image', current, pendingLists);
           return current() ? imageUrl(reply) : '';
         }) : '');
       });
@@ -1710,7 +1744,7 @@
     return fetched.some(Boolean) && options.isCurrent?.() !== false
       ? withTaskOutputs(local, taskIds, previous, lookup, options) : initial;
   }
-  async function withTaskOutputs(local, taskIds, previous, hub, { conversationId = '', currentTurnId = '', historyOnly = false } = {}) {
+  async function withTaskOutputs(local, taskIds, previous, hub, { conversationId = '', currentTurnId = '', historyOnly = false, onHistoryFiles } = {}) {
     // `artifacts` is intentionally a compact primary list (for example an
     // HTML entry point and an archive).  Cloud tasks can also return the
     // supporting files that make that entry point usable.  Keep those files
@@ -1729,7 +1763,13 @@
         local.deliveryMode === 'git' || local.codeDelivery) {
       return files.map(file => ({ ...file, primary: false }));
     }
-    const tasks = await Promise.all([...new Set(taskIds)].filter(Boolean).map(async taskId => {
+    const ids = [...new Set(taskIds)].filter(Boolean);
+    // Local history has already been verified. Only display the compact
+    // inventory here, never cloud files that still need a matching receipt.
+    if (historyOnly && ids.length && !previous?.length && local.artifacts?.length &&
+        !Array.isArray(local.cloudOutputs) && typeof hub?.listAttachments === 'function')
+      onHistoryFiles?.(files);
+    const tasks = await Promise.all(ids.map(async taskId => {
       if (!hub || typeof hub.listAttachments !== 'function') return [];
       try {
         const rows=await hub.listAttachments(taskId);

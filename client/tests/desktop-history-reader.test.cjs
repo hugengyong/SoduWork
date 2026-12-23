@@ -135,6 +135,37 @@ test('a work-only view and idle prefetch never recover the native session, and a
   assert.deepEqual(cards, ['form', 'old']);
 });
 
+test('a slow Pi label read follows the already visible text and stays bound to its original view and revision', async t => {
+  const { reader, store, event, app } = fixture(t);
+  const cwd = app.getPath('userData'), directory = path.join(cwd, 'pi-agent', 'sessions');
+  fs.mkdirSync(directory, { recursive: true });
+  const file = path.join(directory, 'pending.jsonl');
+  fs.writeFileSync(file, JSON.stringify({ type: 'session', id: 'pending' }));
+  const [row] = await store.register([{ id: 'pending', path: file, cwd, adapterId: 'pi' }]);
+  await store.saveConversationTranscript(row.id, messages(2), guard(row));
+  let finish;
+  const slow = new Promise(resolve => { finish = resolve; });
+  const reads = t.mock.method(require('../main/pi-session/archive-history'), 'readSummary', () => slow);
+  const first = await reader.request(event, row.id);
+  assert.equal(first.snapshot.messages[1].text, 'line 1');
+  assert.equal(first.snapshot.previewAccessMode, undefined);
+  assert.equal(first.labelsPending, true);
+  const query = { readLabels: true };
+  assert.equal((await reader.request({ ...event, sender: new EventEmitter() }, first.ref, query)).ok, false);
+  const labels = reader.request(event, first.ref, query);
+  const closed = await reader.request(event, row.id);
+  const stale = reader.request(event, closed.ref, query);
+  await reader.request(event, closed.ref, { release: true });
+  const policy = require('../main/access-control/policy').create('full', cwd);
+  finish({ id: row.id, accessPolicy: policy, lastAccessPolicy: policy, modelName: 'saved' });
+  assert.deepEqual(await labels, { ok: true, labels: { previewAccessMode: 'full',
+    modelSelection: { name: 'saved', model: { id: 'saved', label: 'saved' } } } });
+  assert.equal((await stale).ok, false);
+  assert.equal(reads.mock.callCount(), 1);
+  await store.saveConversationTranscript(row.id, messages(4), guard(row));
+  assert.equal((await reader.request(event, first.ref, query)).ok, false);
+});
+
 test('a page opened before a profile change cannot be returned afterwards', async t => {
   const { reader, store, event, app } = fixture(t, {
     cards: async () => { app.getPath = () => 'different device data'; return { cards: [] }; },

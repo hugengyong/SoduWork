@@ -456,7 +456,7 @@ Hub 模型拒绝错误通过 JSON、SSE 和原生会话摘要保留不透明的 
 
 首次体验推荐根目录的 `sh start.sh --desktop`。根目录启动器在专用 `venv/` 中安装 Hub 和 Runner 依赖，并明确将生成的桌面副本绑定到同一 Python 解释器。独立开发时保持 Hub 运行，在 `client/` 安装依赖 `npm ci` 后执行 `npm start`，三种桌面系统共用这一入口；请激活 `../hub-backend/.venv`，在 `client/` 执行 `python -m pip install -r ../hub-backend/requirements-runner.txt -r ../hub-backend/requirements-image.txt`。桌面端通过 Pillow 校验生成的图片后再写入成果。两种方式都执行当前后端源码，不要手工复制旧发行版 Runner 代替当前源码。
 
-视觉风格默认为流光，引导关闭后仍会保留。选择「外观设置 → 视觉风格 → 极简」可关闭流光，切换主题、重新登录或重启后仍会保留这一选择。登录并完成首次设置后，本次流光更新会按本地配置、Hub 和账号展示一次引导。默认保留原主题的流光，原主题不可用时回退到 SoduWork。切换工作台页面会收起引导并保留当前主题的流光。点击「取消」会保存极简风格。原有动画偏好不变。源码调试时，先退出桌面端并停止已有的根目录启动会话，再在仓库根目录执行 `sh start.sh --desktop --preview-flow`（macOS 或 Linux）或 `.\start.cmd --desktop --preview-flow`（Windows PowerShell）。独立开发且 Hub 已运行时，可在 `client/` 下执行 `npm start -- --preview-flow`。调试预览只在同一工作区窗口首次登录完成后播放一次。退出再登录不会重播。预览保留原有的引导记录，手动选择仍会保存。
+视觉风格默认为极简，流动动画默认开启。登录并完成首次设置后，每个本地配置会按 Hub 和账号展示一次当前主题的流光预览。平台允许动态效果时，引导会播放流光动画。引导出现后 10 秒内没有操作，流光会自然淡出并恢复极简。点击「保留」会保存流光并开启流动动画，选择「外观设置 → 视觉风格 → 极简」可以关闭流光。这些偏好会在切换主题、重新登录或重启后保留。预览使用已恢复的主题，主题不可用时回退到 SoduWork。切换工作台页面会收起引导并保留极简，用户明确选择流光后才会保存流光。系统减少动态效果和图形能力限制会保持静态显示。源码调试时，先退出桌面端并停止已有的根目录启动会话，再在仓库根目录执行 `sh start.sh --desktop --preview-flow`（macOS 或 Linux）或 `.\start.cmd --desktop --preview-flow`（Windows PowerShell）。独立开发且 Hub 已运行时，可在 `client/` 下执行 `npm start -- --preview-flow`。调试预览只在同一工作区窗口首次登录完成后播放一次。退出再登录不会重播。预览保留原有的引导记录，手动选择仍会保存。
 
 要在登录后重播三步新手向导，先停止原启动会话，再执行 `sh start.sh --desktop --preview-onboarding`（macOS 或 Linux）或 `.\start.cmd --desktop --preview-onboarding`（Windows PowerShell）。可复用相同的 `--data-dir` 和端口。独立运行 Hub 时，可在 `client/` 下执行 `npm start -- --preview-onboarding`。跳过重播会保留已有偏好，完成设置会保存修改，包括账号昵称和本机工作目录。真正待完成的首次引导仍按原逻辑处理。正常启动时去掉参数即可。打包版忽略这两个预览参数。
 

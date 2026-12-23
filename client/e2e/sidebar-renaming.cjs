@@ -46,7 +46,8 @@ async function run(){
   report.cases.push('new task label');
   await until('document.querySelectorAll(".ws-chat-row").length===50');
   assert.equal(await js('document.querySelector("#wsSideScroll .ws-nav-item span").textContent'),'自动化');
-  assert.ok(await js('[...document.querySelectorAll(".ws-section-label,.ws-section-toggle")].every(el=>parseFloat(getComputedStyle(el).fontSize)===14.5)'));
+  assert.ok(await js('[...document.querySelectorAll(".ws-section-label")].every(el=>parseFloat(getComputedStyle(el).fontSize)===14.5)'));
+  assert.ok(await js('[...document.querySelectorAll(".ws-section-toggle")].every(el=>parseFloat(getComputedStyle(el).fontSize)===14)'));
   assert.ok(await js('["wsPinnedToggle","wsChatsToggle"].every(id=>{const button=document.getElementById(id);return button.tagName==="BUTTON"&&button.getAttribute("aria-expanded")==="true"&&!document.getElementById(button.getAttribute("aria-controls")).hidden})'));
   assert.ok(await js('document.querySelector("#wsPinnedBox").hidden'));
   report.cases.push('Automation is first scrolling item; group labels reduced by 1px');

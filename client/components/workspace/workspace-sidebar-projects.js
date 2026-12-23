@@ -87,6 +87,7 @@
       return store;
     }
     const safe = fn => { try { return fn(); } catch (error) { notify(error); return null; } };
+    const recentLabel = () => global.SoduWorkI18n?.t?.('recentChats', '最近任务') || '最近任务';
     function allItems() {
       const groups = state().view(getItems());
       return [...groups.pinned, ...groups.recent, ...groups.projects.flatMap(p => p.items)];
@@ -126,7 +127,7 @@
         }
         render();
         reveal(id);
-        const label = destination === 'pinned' ? '置顶' : destination === 'recent' ? '最近聊天'
+        const label = destination === 'pinned' ? '置顶' : destination === 'recent' ? recentLabel()
           : state().get().projects.find(p => p.id === destination)?.name;
         status.textContent = '已移到' + label;
       });
@@ -254,7 +255,10 @@
           remove.onclick = () => {
             remove.disabled = true;
             const question = document.createElement('p'); question.className = 'ws-project-remove-confirm';
-            question.textContent = '仅移除分组，会话将回到最近聊天。不会删除文件。';
+            question.textContent = global.SoduWorkI18n?.t?.(
+              'projectRecentReturn',
+              '仅移除分组，会话将回到最近任务。不会删除文件。',
+            ) || '仅移除分组，会话将回到最近任务。不会删除文件。';
             const confirm = button('ws-project-remove', '确认移除项目'); confirm.textContent = '确认移除';
             confirm.onclick = () => { try {
               if (state() && scope !== currentScope) throw Error('账号已切换，请重新打开项目');
@@ -299,7 +303,7 @@
         const close = button('ws-project-dialog-close', '关闭', icon('close')); close.onclick = finish; dialog.appendChild(close);
         dialog.oncancel = event => { event.preventDefault(); finish(); };
         const current = state().get();
-        const choices = [['pinned', '置顶'], ...current.projects.map(p => [p.id, p.name, p]), ['recent', '最近聊天']];
+        const choices = [['pinned', '置顶'], ...current.projects.map(p => [p.id, p.name, p]), ['recent', recentLabel()]];
         choices.forEach(([target, label, project]) => {
           const option = button('ws-move-option', '移到' + label, groupIcon(project).markup);
           const text = document.createElement('span'); text.textContent = label; option.appendChild(text);

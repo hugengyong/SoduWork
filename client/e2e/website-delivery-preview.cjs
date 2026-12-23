@@ -236,7 +236,14 @@ if (typeof electron === 'string') {
     const ready = async (markdown, localReplica) => {
       await js(`configureSegmented(${JSON.stringify(ref)},${JSON.stringify(markdown)},${JSON.stringify(request)},${localReplica})`);
       assert.equal(await js('document.querySelector("#list .nmsg.user .nbubble").textContent'), request);
-      await until(() => js('document.querySelectorAll("#list .nmsg.ai [data-output-image] img").length===1&&document.querySelector("#list .nmsg.ai [data-output-image] img").naturalWidth===800'), 'one recovered screenshot without duplicate Markdown media');
+      const inline = '#list .nmsg.ai [data-output-image] img';
+      await until(() => js(`document.querySelector("${inline}")?.naturalWidth > 0`), 'recovered screenshot');
+      const dimensions = await js(`Array.from(document.querySelectorAll("${inline}"), img => [img.naturalWidth, img.naturalHeight])`);
+      assert.equal(dimensions.length, 1, 'duplicate Markdown should not repeat the screenshot');
+      const [width, height] = dimensions[0];
+      assert.equal(width, 720);
+      // Capture and resize can round a fractional physical pixel differently.
+      assert.ok(Math.abs(height - width * png.readUInt32BE(20) / png.readUInt32BE(16)) <= 1, JSON.stringify(dimensions));
       assert.equal(await js('document.querySelector("#list .nmsg.ai").textContent.includes("soduwork-media")'), false);
       assert.equal(await js('document.querySelector("#list .nmsg.ai").textContent.includes(\'"items"\')'), false);
       assert.equal(await js('document.querySelectorAll("#list .nmsg.ai pre").length'), 0);

@@ -129,6 +129,8 @@ function create({ app, BrowserWindow, ipcMain, screen, globalShortcut, Notificat
   let _overlayInputRects = [];
   let _overlayPetPriorityRects = [];
   let _overlayInputIgnored = null;
+  let _macKeyboardRects = [];
+  let _macFocusable = false;
   let _overlayDragging = false;
   let _overlayInputGuardTimer = null;
   let _initialPaintReady = false;
@@ -155,19 +157,30 @@ function create({ app, BrowserWindow, ipcMain, screen, globalShortcut, Notificat
     return { displays, displayRevision: _displayGeometryRevision };
   }
 
-  function _setOverlayInputIgnored(ignore) {
+  function _setOverlayInputIgnored(ignore, point) {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     const next = !!ignore;
-    if (_overlayInputIgnored === next) return;
+    const mac = process.platform === 'darwin';
+    const keyboard = mac && !next && !!point &&
+      (_macKeyboardRects === null || _overlayShape.containsPoint(_macKeyboardRects, point.x, point.y));
+    if (_overlayInputIgnored === next && (!mac || _macFocusable === keyboard)) return;
     try {
-      // Windows' legacy forwarded WM_MOUSEMOVE path resets the native cursor
-      // over other windows (Electron #48035) and can retain stale HWND hooks.
-      // Our main-process guard already detects entry without renderer events.
-      mainWindow.setIgnoreMouseEvents(next, next ? { forward: process.platform !== 'win32' } : undefined);
-      // Publish the transition before changing focus.  Electron may emit the
-      // blur callback synchronously when a passive overlay is parked; the
-      // callback must see the new state instead of recursively entering here.
-      _overlayInputIgnored = next;
+      if (_overlayInputIgnored !== next) {
+        // Windows' forwarded WM_MOUSEMOVE resets the native cursor (Electron #48035).
+        mainWindow.setIgnoreMouseEvents(next, next ? { forward: process.platform !== 'win32' } : undefined);
+        // Publish before changing focus, which can synchronously emit blur.
+        _overlayInputIgnored = next;
+      }
+      if (mac) {
+        // A pet/rail press needs mouse capture, not a key window. On macOS
+        // BrowserWindow.blur() orders the entire shared overlay out and back.
+        // Let real focus changes drive the blur handshake instead.
+        if (_macFocusable !== keyboard) {
+          _macFocusable = keyboard;
+          mainWindow.setFocusable(keyboard);
+        }
+        return;
+      }
       /*
          `setIgnoreMouseEvents(true)` only changes hit testing.  On Windows a
          transparent always-on-top overlay can still remain the native
@@ -188,12 +201,12 @@ function create({ app, BrowserWindow, ipcMain, screen, globalShortcut, Notificat
           owner.focus();
         }
       }
-      // Redundant blur can activate another window on Windows and order the
-      // overlay out and back on macOS. A real click still releases focus.
-      if (next && (process.platform === 'darwin' || process.platform === 'win32') && !mainWindow.isFocused()) return;
+      // Redundant blur can activate another window on Windows.
+      if (next && process.platform === 'win32' && !mainWindow.isFocused()) return;
       if (next && typeof mainWindow.blur === 'function') mainWindow.blur();
     } catch (e) {
       _overlayInputIgnored = null;
+      if (mac) _macFocusable = null;
       console.error('[overlay] 鼠标穿透切换失败:', e && e.message || e);
     }
   }
@@ -233,7 +246,7 @@ function create({ app, BrowserWindow, ipcMain, screen, globalShortcut, Notificat
       }
       const inside = _overlayShape.containsPoint(
         _overlayInputRects, local.x, local.y);
-      _setOverlayInputIgnored(!inside);
+      _setOverlayInputIgnored(!inside, local);
     } catch (e) {
       /* Enable passthrough when global cursor position is unavailable rather than blocking other applications. */
       _setOverlayInputIgnored(true);
@@ -699,6 +712,7 @@ function create({ app, BrowserWindow, ipcMain, screen, globalShortcut, Notificat
       fullscreenable: false,
       enableLargerThanScreen: true,
       acceptFirstMouse: true,
+      ...(process.platform === 'darwin' ? { focusable: false } : {}),
       skipTaskbar: true,
       // Windows uses WS_EX_TOOLWINDOW; X11 uses an auxiliary window type.
       // Native Wayland ignores these hints, so empty surfaces must stay hidden.
@@ -861,6 +875,8 @@ function create({ app, BrowserWindow, ipcMain, screen, globalShortcut, Notificat
       _overlayInputRects = [];
       _overlayPetPriorityRects = [];
       _overlayInputIgnored = null;
+      _macKeyboardRects = [];
+      _macFocusable = false;
       _overlayDragging = false;
       _overlayShapeEnabled = false;
       _overlayShapeReported = false;
@@ -994,12 +1010,17 @@ function create({ app, BrowserWindow, ipcMain, screen, globalShortcut, Notificat
    * Validate visible interactive rectangles from the trusted overlay sender before applying
    * native regions; workspace windows cannot change the overlay shape.
    */
-  onIpc('window-set-overlay-shape', (event, rects, revision, visualRects = rects, petPriorityRects = []) => {
+  onIpc('window-set-overlay-shape', (event, rects, revision, visualRects = rects, petPriorityRects = [], keyboardRects) => {
     if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
     if (_emergencyMode) return;
     // Only the first navigation accepts legacy reports without a revision.
     if (revision === undefined && _overlayShapeRevision === 0) revision = 0;
     if (revision !== _overlayShapeRevision) return;
+    if (process.platform === 'darwin') {
+      // Older renderers supplied no keyboard map. An explicit empty map means
+      // every surface is pointer-only, including drag tiles and rail padding.
+      _macKeyboardRects = keyboardRects === undefined ? null : _overlayShape.normalize(keyboardRects, _overlayContentSize());
+    }
     if (applyOverlayShape(rects, true, visualRects, petPriorityRects)) {
       _overlayShapeReported = true;
       if (_rendererReady) clearReadyWatchdog();

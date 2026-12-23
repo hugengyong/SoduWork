@@ -288,6 +288,32 @@ test('a rejected preflight cannot replace an interrupted receipt',async t=>{
     assert.equal(repairs,0,'snapshot reads must not request model repair');
   }
 });
+test('fresh and restored plugin checks identify the installed package including loose resources', async t => {
+  const f = fixture(t), personal = require('../main/personal-plugins');
+  const resource = { path: 'references/brief.txt', kind: 'reference' };
+  const file = path.join(f.cwd, resource.path);
+  const turn = await gate.begin({ handle: f.handle });
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, 'first');
+  f.write({ ...body, resources: [resource] });
+  assert.equal((await turn.finish({ ok: true })).ok, true);
+  const draft = content => ({ ...body, resources: [{ ...resource, encoding: 'utf8', content }] });
+  const installed = personal.create({ getPath: () => f.cwd }, draft('first')).plugin;
+  assert.equal(gate.records(f.handle)[0].checksum, installed.checksum);
+
+  const handle = { ...f.handle, inFlight: () => false };
+  const legacy = { ...gate.records(f.handle)[0] };
+  delete legacy.checksum;
+  const inspect = async () => (await gate.inspect({ handle,
+    snapshot: { ...handle.outputSnapshot(), pluginValidation: [legacy] } }))[0];
+  assert.equal((await inspect()).checksum, installed.checksum);
+  fs.writeFileSync(file, 'later');
+  const changed = await inspect();
+  assert.equal(changed.state, 'ready');
+  assert.equal(changed.checksum, personal.build(draft('later')).checksum);
+  assert.notEqual(changed.checksum, installed.checksum);
+});
+
 test('resource-only changes are checked and byte changes cannot reuse metadata receipts',async t=>{
   const f=fixture(t),relative='references/brief.txt',resource=path.join(f.cwd,relative);
   fs.mkdirSync(path.dirname(resource));fs.writeFileSync(resource,'first');
@@ -399,6 +425,7 @@ test('skill archives keep skill-library validation and never use plugin prefligh
   fs.writeFileSync(file,bytes);const result=await turn.finish({ok:true});
   assert.equal(result.ok,true,result.reason);assert.equal(calls,0);
   assert.equal(gate.records(f.handle)[0].state,'ready');
+  assert.equal(gate.records(f.handle)[0].checksum, undefined);
   assert.equal(require('../main/pi-session/plugin-draft').readCandidate({handle:f.handle,
     file:candidates.describe(f.cwd,{path:file}),at:0},undefined,{staticValidation:true}).kind,'skill');
 });
@@ -420,6 +447,7 @@ test('read-only inspection restores valid historical readiness and malformed dia
   fs.writeFileSync(f.file,'{invalid');
   rows=await gate.inspect({handle:f.handle,snapshot:f.handle.outputSnapshot(),preflight});
   assert.equal(rows[0].state,'invalid');assert.equal(rows[0].diagnostic.field,'JSON');assert.equal(calls,1);
+  assert.equal(rows[0].checksum, undefined);
 });
 test('read-only inspection cannot override an active logical gate even when native inFlight is false',async t=>{
   const f=fixture(t);f.handle.inFlight=()=>false;let resolve,enter,calls=0;const checking=new Promise(done=>{enter=done;});

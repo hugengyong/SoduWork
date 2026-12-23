@@ -24,6 +24,7 @@ const workCards = require('../main/conversation/work-conversation-cards');
 const client = path.resolve(__dirname, '..');
 app.commandLine.appendSwitch('use-mock-keychain');
 app.disableHardwareAcceleration();
+app.on('window-all-closed', () => {}); // Keep the local store alive across renderer restarts.
 
 let win, store, current = identity();
 const js = source => win.webContents.executeJavaScript(source, true);
@@ -65,6 +66,21 @@ async function run() {
     });
     assert.equal(saved.ok, true, saved.reason);
   }
+  // Share the large-attachment archive so both receipts also exercise its display prefix.
+  const created = 1792700000000;
+  const requirement = await service.save(chat, {
+    id: 'requirement', actionId: 'work.requirement.create', prompt: '写一篇作文', seed: { transcriptAnchor: { after: -1 } },
+    state: { phase: 'succeeded', draft: { note: '正文两百字', check: ['围绕冬天展开'], tags: ['作文', '写作'] },
+      receipt: { id: 'private-task', title: '作文《冬天》', kind: 'other', priority: 'high', assigneeName: '小陈',
+        createdAt: created, updatedAt: created + 60000, attachments: [{ id: 'private-file', filename: '参考.txt' }] } },
+  });
+  assert.ok(requirement.ok, requirement.reason);
+  const automation = await service.save(chat, {
+    id: 'automation', actionId: 'work.automation.create', prompt: '每天提醒', seed: { transcriptAnchor: { after: 0 } },
+    state: { phase: 'succeeded', receipt: { id: 'private-schedule', title: '晨间提醒', every: 'daily',
+      atHour: 9, atMinute: 15, timeZone: 'Asia/Shanghai', enabled: true } },
+  });
+  assert.ok(automation.ok, automation.reason);
   const receipt = async () => ({
     catalog: await store.catalogVersion(), transcript: await store.deviceHistoryVersion(chat),
     cards: [id, chat].map(key => {
@@ -96,14 +112,17 @@ async function run() {
   }
   for (const name of ['runtime-form', 'client-distribution-info', 'work-preview-suppress'])
     ipcMain.on(name, event => { event.returnValue = name === 'runtime-form' ? 'packaged' : {}; });
-  win = new BrowserWindow({ show: false, width: 1280, height: 900,
-    webPreferences: { preload, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
-  win.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
-    (_request, done) => done({ cancel: true }));
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  await win.loadFile(path.join(client, 'desk.html'), { query: { panel: 'workspace', view: 'create' } });
-  await until('document.querySelectorAll("#wsChats .ws-chat").length === 2');
-  assert.equal(await js('document.querySelector("#wsChats").checkVisibility({visibilityProperty:true})'), false);
+  async function openWorkspace() {
+    win = new BrowserWindow({ show: false, width: 1280, height: 900,
+      webPreferences: { preload, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
+    win.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
+      (_request, done) => done({ cancel: true }));
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    await win.loadFile(path.join(client, 'desk.html'), { query: { panel: 'workspace', view: 'create' } });
+    await until('document.querySelectorAll("#wsChats .ws-chat").length === 2');
+    assert.equal(await js('document.querySelector("#wsChats").checkVisibility({visibilityProperty:true})'), false);
+  }
+  await openWorkspace();
   const signIn = async user => {
     current = identity(user);
     await js(`(() => {
@@ -122,7 +141,8 @@ async function run() {
     const location = '[data-work-card-slot="saved-' + key + '"] .nchat-work-record';
     const record = 'document.querySelector(' + JSON.stringify(location) + ')';
     await js(`document.querySelector('[data-chat-id="${key}"]').click()`);
-    await until(record + '?.checkVisibility({visibilityProperty:true})');
+    // The timeline uses content-visibility:auto, so layout may precede visible text.
+    await until(record + '?.checkVisibility({visibilityProperty:true,contentVisibilityAuto:true})');
     const read = reads.at(-1);
     assert.equal(read.sessionId, key);
     assert.equal(read.snapshot.devicePage, true);
@@ -167,9 +187,56 @@ async function run() {
   assert.equal(actions.length, 4);
   assert.equal(actions.at(-1).code, 'WORK_CARD_FORBIDDEN');
   assert.equal(await js('document.querySelectorAll("#cpCreate, #wazForm").length'), 0);
+
+  // Switch back, then reopen a fresh renderer against the same device archive.
+  for (const reopen of [false, true]) {
+    if (reopen) {
+      win.destroy();
+      await openWorkspace();
+      await signIn('two');
+    }
+    const beforeRead = authorizations, previousActions = actions.length;
+    await js(`document.querySelector('[data-chat-id="${chat}"]').click()`);
+    await until('!!document.querySelector("[data-work-card-slot=requirement]")?.childElementCount');
+    const read = reads.at(-1);
+    assert.equal(read.sessionId, chat);
+    assert.doesNotMatch(JSON.stringify(read), /private-(task|file|schedule)/);
+    const projected = read.workCards.cards.find(item => item.id === 'requirement');
+    assert.equal(projected.state.draft.note, '正文两百字');
+    assert.deepEqual(projected.files, [{ name: '参考.txt' }]);
+    const result = 'document.querySelector("[data-work-card-slot=requirement]")';
+    const card = result + '.querySelector(".wes-layer.is-complete.is-inline .cp-card.cp-ok")';
+    assert.ok(await js(card + '?.checkVisibility({visibilityProperty:true})'), 'inline requirement receipt');
+    assert.equal(await js('getComputedStyle(' + card + ').display'), 'grid');
+    assert.match(await js(result + '.querySelector(".pui-turn-prompt-bubble").textContent'), /写一篇作文/);
+    assert.equal(await js(card + '.querySelector(".cp-done-title").textContent'), '作文《冬天》');
+    assert.match(await js(card + '.querySelector(".cp-receipt-meta").textContent'), /其它.*小陈.*高.*创建时间/);
+    assert.equal(await js(card + '.querySelector(".cp-receipt-time").dateTime'), new Date(created).toISOString());
+    const details = result + '.querySelector(".nchat-work-saved")';
+    assert.equal(await js(details + '.open'), false);
+    await js(details + '.querySelector("summary").click()');
+    await js(details + '.scrollIntoView({block:"center"})');
+    await until(details + '?.checkVisibility({visibilityProperty:true,contentVisibilityAuto:true})');
+    const text = await js(details + '.innerText');
+    assert.match(text, /正文两百字.*围绕冬天展开.*参考\.txt/s);
+    assert.match(text, /标签.*作文.*写作/s);
+    const schedule = 'document.querySelector("[data-work-card-slot=automation]")';
+    assert.match(await js(schedule + '.querySelector(".pui-turn-prompt-bubble").textContent'), /每天提醒/);
+    assert.match(await js(schedule + '.querySelector(".waz-saved").textContent'), /晨间提醒.*09:15/);
+    assert.equal(await js('document.querySelectorAll("#cpCreate,#wazForm,[data-waz-edit],[data-waz-pause]").length'), 0);
+    assert.equal(authorizations, beforeRead);
+    assert.equal(actions.length, previousActions);
+    for (const button of [card + '.querySelector(".cp-acts button")', schedule + '.querySelector(".waz-saved button")']) {
+      const beforeClick = authorizations, count = actions.length;
+      await js(button + '.click()');
+      await until(() => actions.length > count);
+      assert.equal(actions.at(-1).code, 'WORK_CARD_FORBIDDEN');
+      assert.ok(authorizations > beforeClick);
+    }
+  }
   assert.deepEqual(unexpectedCalls(), []);
   assert.deepEqual(await receipt(), original);
-  console.log('PASS local work-card history, passive reading, account switching and denied edits without mutations');
+  console.log('PASS local work-card history, receipt layout after switching and reopening, passive reading and denied edits without mutations');
 }
 
 app.whenReady().then(run).then(() => finish(0), async error => {

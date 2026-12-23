@@ -166,11 +166,17 @@ async function run() {
   }
   await js(`WorkspaceShell.setActive('library');WorkspaceShell.setActive('create');document.querySelector('#wsChatsToggle').click();`);
   await tick();
-  assert.equal(await js(`document.querySelector('#wsChatsToggle').title`), '展开最近聊天');
-  await locale('en-US');
-  assert.equal(await js(`document.querySelector('#wsChatsToggle').title`), 'Expand recent chats');
-  await locale('zh-CN');
-  assert.equal(await js(`document.querySelector('#wsChatsToggle').title`), '展开最近聊天');
+  assert.equal(await js(`document.querySelector('#wsChatsToggle').title`), '展开最近任务');
+  for (const [value, title, label] of [
+    ['en-US', 'Expand recent tasks', 'Recent tasks'],
+    ['ja-JP', '最近のタスクを展開', '最近のタスク'],
+    ['ko-KR', '최근 작업 펼치기', '최근 작업'],
+    ['zh-CN', '展开最近任务', '最近任务'],
+  ]) {
+    await locale(value);
+    assert.equal(await js(`document.querySelector('#wsChatsToggle').title`), title);
+    assert.equal(await js(`document.querySelector('#wsChatsToggle span').textContent`), label);
+  }
   report.cases.push('Module changes, current chat state and collapsed-group tooltips round-trip without translating user names');
 
   await js(`document.querySelector('#wsCanvas').innerHTML='<button id="dynamicUi" title="复制页面地址">复制</button><input id="draft" placeholder="搜索" value="未发送 draft"><div data-user-content title="Settings" id="fileName">保存.md</div>'`);

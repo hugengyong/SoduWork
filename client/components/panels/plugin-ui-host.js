@@ -619,7 +619,7 @@
 
   global.PluginUIHost = {
     registerAction, actions, commandFromText, commandFromSelection, captureBindingContext, invoke, mount, closeCurrent, checkpointCurrent,
-    contributions, openContribution, assertUse,
+    contributions, openContribution, assertUse, turnPrompt,
     invalidateCatalog, resolveUrl, catalogPresentation, bindCatalogDetail,
     MAX_SIDEBAR_APPS,
     unregisterAction: id => registry.delete(String(id || '')),

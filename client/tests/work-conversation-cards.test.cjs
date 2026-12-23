@@ -80,6 +80,18 @@ test('device work-card history is an inert display projection even with a submis
   assert.equal(f.imported(), 0);
 });
 
+test('display history retains only the confirmed requirement creation time across repeated projection', () => {
+  const { project } = require('../main/conversation/work-card-history.cjs');
+  const createdAt = '2026-11-11T08:30:00+08:00';
+  const projectReceipt = value => project(card({createdAt: 1, updatedAt: 2,
+    state: {phase:'succeeded', receipt:{createdAt:value, updatedAt:3, id:'private-id', title:'已确认'}}}));
+  const display = projectReceipt(createdAt);
+  assert.deepEqual(display.state.receipt, {title:'已确认', createdAt: Date.parse(createdAt)});
+  assert.deepEqual(project(display), display);
+  for (const missing of [undefined, 'private-source', {token:'private-source'}, -1])
+    assert.deepEqual(projectReceipt(missing).state.receipt, {title:'已确认'});
+});
+
 test('a work card opens from a bounded header, but editing checks the current account, canonical id and revision', async t => {
   const f = await fixture(t);
   const shared = require('../main/conversation/shared-history.cjs').create({

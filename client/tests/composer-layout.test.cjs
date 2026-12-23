@@ -105,6 +105,10 @@ test('default and active chat composers retain their input and toolbar dimension
   assert.match(chatCss, /min-height:68px/);
 });
 
+test('new conversation starter keeps a compact responsive input height', () => {
+  assert.match(css, /#cpTask \.cp-box>\.wc-input\{min-height:clamp\(82px,10vh,100px\)/);
+});
+
 test('selected plugin capsules hide the scrolling placeholder rail', () => {
   assert.match(css, /\.nplugin-strip:not\(\[hidden\]\) ~ \.wc-placeholder-rail\{[^}]*opacity:0[^}]*visibility:hidden/);
   assert.match(css, /\.nplugin-strip:not\(\[hidden\]\) ~ \.wc-placeholder-track\{[^}]*animation-play-state:paused/);

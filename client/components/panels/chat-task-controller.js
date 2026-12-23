@@ -181,7 +181,10 @@
 
   function _collabAction(action,state) {
     const id=String(state&&state.taskId||ctx._activeCollabTaskId||"");
-    if(action==="add-task"){_openTaskPicker();return;}
+    if(action==="add-task"){
+      if(ctx._collabPicker.open){ _collabAction('picker-close'); return; }
+      _openTaskPicker(); return;
+    }
     if(action==="picker-close"){
       const { onClose, render } = ctx._collabPicker;
       ctx._collabPicker={open:false,loading:false,tasks:[]};

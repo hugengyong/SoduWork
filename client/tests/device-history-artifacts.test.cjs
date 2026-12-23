@@ -858,6 +858,25 @@ test('selected transfer outputs larger than a workspace journal entry receive a 
   assert.equal(await project.capture({ ...f, journal, verifiedTransfer: true }), null);
 });
 
+test('device history restores the installed checksum of a generated app on its card', async t => {
+  const f = fixture(t), personal = require('../main/personal-plugins');
+  const body = { template: 'app', key: 'gallery', name: 'Gallery', description: 'View images',
+    instructions: 'Open the gallery.', version: '1.0.0',
+    ui: { contributions: [{ id: 'main', title: 'Gallery', slot: 'workspace.navigation',
+      source: { type: 'package', entry: 'ui/index.html' } }] },
+    resources: [{ path: 'ui/index.html', kind: 'ui', encoding: 'utf8', content: '<p>Gallery</p>' }] };
+  const relative = 'soduwork-plugin-draft.json', bytes = Buffer.from(JSON.stringify(body));
+  f.write(relative, bytes);
+  const files = [{ path: relative, action: 'created', after: { path: relative, exists: true, size: bytes.length,
+    hash: crypto.createHash('sha256').update(bytes).digest('hex') } }];
+  const saved = await project.capture({ ...f, journal: { cwd: f.cwd, turnId: 'finished', files } });
+  const installed = personal.create({ getPath: () => f.workRoot }, body).plugin;
+  const view = project.view(f.cwd, saved, () => {});
+  const card = runtime.decorate('preview', await view.snapshotAsync()).find(row => row.pluginDraft);
+  assert.equal(card.pluginValidation.state, 'ready');
+  assert.equal(card.pluginValidation.checksum, installed.checksum);
+});
+
 test('legacy receipts restore only the current verified skill revision as an installable card', async t => {
   const f = fixture(t);
   const bytes = require('../main/conversation/zip-archive').createEntriesSync([{ name: 'SKILL.md',
@@ -879,6 +898,7 @@ test('legacy receipts restore only the current verified skill revision as an ins
   assert.equal(current.pluginName, 'history-example');
   assert.equal(current.pluginInstallable, true);
   assert.equal(current.pluginIdentity, 'skill:history-example');
+  assert.equal(current.pluginValidation.checksum, undefined);
   assert.equal(results.find(item => item.relative === 'v1/demo.skill').pluginSuperseded, true);
   assert.equal(results.find(item => item.relative.endsWith('.zip')).pluginDraft, undefined);
   assert.equal(results.find(item => item.relative.endsWith('invalid.skill')).pluginValidation.state, 'invalid');

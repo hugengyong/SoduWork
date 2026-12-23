@@ -99,6 +99,7 @@
   let _menuSelectionSeq = 0;
   let _composeViewSeq = 0;
   let _submittingView = null;
+  let _requirementPickerOpen = false;
   let _closeRequirementPicker = () => {};
   // Every navigation from the history list gets its own ticket.  A user can
   // click A and then B before the first IPC open has returned; the native
@@ -685,6 +686,7 @@
   }
   async function _openRequirementPicker() {
     const p = _panel(), button = p.querySelector('.cp-requirement-dock [data-queue-action="add"]');
+    if (_requirementPickerOpen) { _closeRequirementPicker(); return; }
     if (button?.disabled || p.dataset.stage !== 'compose' || !global.NativeChat?.openTaskPicker) return;
     if (global.ComposeExecution?.value?.() === 'cloud') {
       global.petSay?.('云端需求请在需求池安排执行'); return;
@@ -732,7 +734,8 @@
       // Reuse the task picker above the untouched starter; mount the chat only after explicit confirmation.
       _closeRequirementPicker();
       const surface = ComposeSurface.requirementPickerHost(p, button);
-      const remove = () => { surface.destroy(); _closeRequirementPicker = () => {}; };
+      _requirementPickerOpen = true;
+      const remove = () => { _requirementPickerOpen = false; surface.destroy(); _closeRequirementPicker = () => {}; };
       _closeRequirementPicker = () => { NativeChat.closeTaskPicker(surface.host); remove(); };
       const canConfirm = isCurrent => {
         if (!isCurrent() || !ready() || supportsAccess() !== accessSupported || JSON.stringify(selection(accessSupported)) !== selectionKey) {

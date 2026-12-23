@@ -90,7 +90,10 @@ test('a saved form-only conversation paints and expands without authorization, e
   const saved=details.children[1].children.map(node=>node.textContent);
   assert.ok(saved.includes('<script>文本</script>'));
   assert.ok(saved.includes('附件.txt'));
-  assert.ok(saved.includes('检查项'));
+  const checks=details.children[1].children.find(node=>node.className==='cp-cks');
+  assert.equal(checks.children.length,1);
+  assert.equal(checks.children[0].className,'cp-ck');
+  assert.deepEqual(checks.children[0].children.map(node=>node.textContent),['1','检查项']);
   assert.equal(h.get('span').textContent,'上次提交尚未确认');
   await h.cards.flush();
   h.cards.detach();
@@ -205,6 +208,20 @@ test('a saved receipt cannot open a live task until an explicit, authorized clic
   await h.get('button').onclick();
   assert.deepEqual(opened,['authorized-task']);
   assert.equal(h.calls.saved.length,0);
+});
+
+test('a closed form switches from saving to edit even if the write acknowledges the same revision', async () => {
+  const h=localCardPage(); h.makeHistory(); h.cards.paint();
+  let seed;
+  h.ctx._openWorkAction=async(command,options)=>!!(seed=await h.cards.prepare(command,options));
+  h.api.editWorkCard=async()=>h.ok();
+  h.api.saveWorkCard=async(_id,value)=>({ok:true,card:value});
+  await h.get('button').onclick();
+  seed.onCardClose();
+  assert.equal(h.get('button').textContent,'正在保存');
+  assert.equal(h.get('button').disabled,true);
+  assert.equal((await h.cards.flush()).ok,true);
+  assert.equal(h.get('button').textContent,'继续编辑');
 });
 
 test('a failed close write keeps the historical card passive until the write is retried', async () => {

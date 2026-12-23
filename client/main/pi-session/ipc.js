@@ -1922,6 +1922,8 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
       return { ...(!submitted.result?.uncertain && guardFirstSend ? { notSent: true } : {}),
         ...(submitted.result || { ok: false, reason: '这条消息没有被接收' }) };
     }
+    if (taskTurn?.acceptanceOnly && s.acceptanceSession?.acceptanceArtifactId)
+      require('../conversation/acceptance-session').trackReview(app, s, currentIdentity, sendOptions.submissionId, submitted.completion);
     // Switchable handles keep assignments in a proxy overlay, including clears.
     if (s.requirementBotStart) s.requirementBotStart = null;
     if (!submitted.queued) void firstTurnTitle.accepted(s, titleRequest, submitted.completion);
@@ -1964,6 +1966,13 @@ function install({ app, ipcMain, BrowserWindow, identityOf, sendIdentityOf, capa
     return sendConversation(ref, text, files, options, undefined, request, undefined, event);
   });
 
+  ipcMain.handle('pi-session-review-failed', (event, attempt) => {
+    try {
+      if (!require('../access-control/preferences').isTrusted(event)) return false;
+      const owner = require('../conversation/requirement-context').cachedIdentity(app);
+      return !!owner && require('../conversation/acceptance-session').reviewFailed(app, owner, attempt);
+    } catch { return false; }
+  });
   ipcMain.handle('pi-session-queue-cancel', (event, ref, queueId) => {
     const s = session.get(ref);
     if (!s) return { ok: false, reason: '这条对话已经不在了（可能已关闭）' };

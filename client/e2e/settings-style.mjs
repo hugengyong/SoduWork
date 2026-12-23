@@ -141,7 +141,9 @@ try{
  await page.run(()=>{const root=document.documentElement;delete root.dataset.theme;delete root.dataset.character;});
  check(await page.run(()=>!testCalls.some(call=>call[0]==='toast')),'desktop flags change silently');
  check(await page.run(()=>!document.querySelector('#remindSeg')&&cfg.remind==='light'),'legacy reminder preference stays intact');
- check(!panel.includes('id="fontSeg"') && desk.includes('id="skinCatalog"'),'appearance owns display controls');
+ check(panel.includes('id="scaleSeg"') && panel.includes('id="fontSeg"') &&
+   desk.includes('id="skinCatalog"') && desk.includes('id="visualStyleSeg"') &&
+   desk.includes('id="titlebarMotion"'),'display controls are split between general settings and appearance');
  check(await page.run(()=>!document.querySelector('[data-hub-env],#hubUrlInput,#hubUrlSave')),'retired environment controls are absent');
  await shot('02-settings-current-controls');
  await click('#clientUpdateAction');check(await page.run(()=>testCalls.includes('checkUpdate')),'update callback');

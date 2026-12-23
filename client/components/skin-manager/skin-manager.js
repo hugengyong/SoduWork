@@ -84,19 +84,32 @@ function renderSkinGrid() {
       list = _getSkins().filter(s => s.character === sec.key && !s._remote);
     }
     if (list.length === 0) return;
-    html += '<div class="skin-section">';
+    html += '<div class="skin-section" data-skin-section="' + esc(sec.key) + '">';
     /*
      * Keep the separator and hint in separate text nodes so exact-node translation can resolve
      * the hint.
      */
-    html += '<div class="skin-section-title">' + esc(sec.title) +
+    html += '<div class="skin-section-head"><div class="skin-section-title">' + esc(sec.title) +
       (sec.builtin ? '<span class="hint skin-count">' + list.length + '</span>' :
-        '<span class="hint">· <span>' + esc(sec.hint) + '</span></span>') + '</div>';
+        '<span class="hint">· <span>' + esc(sec.hint) + '</span></span>') + '</div></div>';
     html += '<div class="skin-grid">';
     list.forEach(s => { html += renderSkinCard(s, curId); });
     html += '</div></div>';
   });
+  const controls = document.getElementById('skinAppearanceControls');
   body.innerHTML = html;
+  /* Keep the two appearance-only controls beside the featured skin heading. They stay in
+     the static DOM so settings.js can bind them before the catalog renders, then move with
+     each catalog refresh without losing their handlers or current state. */
+  const builtinHead = body.querySelector('[data-skin-section="__builtin__"] .skin-section-head');
+  if (controls && builtinHead) {
+    builtinHead.appendChild(controls);
+    controls.hidden = false;
+    globalThis.SoduWorkI18n?.translateNode?.(controls);
+    if (typeof _syncSeg === 'function') _syncSeg('visualStyleSeg', 'style', cfg.visualStyle);
+    const motion = controls.querySelector('#titlebarMotion');
+    if (motion) motion.checked = cfg.titlebarMotion !== false;
+  }
   /* Bind selection handlers. */
   body.querySelectorAll('.skin-card').forEach(card => {
     if (focused && focused.dataset.id === card.dataset.id) card.focus({preventScroll:true});
@@ -111,7 +124,22 @@ function renderSkinGrid() {
 function skinScene(s, kind = 'card') {
   const src = typeof SkinArt !== 'undefined' && typeof SkinArt.source === 'function'
     ? SkinArt.source(s.id, kind) : '';
-  return src ? '<img class="skin-scene" src="' + esc(src) + '" alt="" draggable="false">' : '';
+  if (!src) return '';
+  const scene = '<img class="skin-scene" src="' + esc(src) + '" alt="" draggable="false">';
+  /* Every featured card uses the same viewport.  Keeping the frame in the
+     markup makes the artwork baseline independent from the intrinsic PNG
+     dimensions and gives the alignment rules one stable target. */
+  if (kind === 'card') {
+    let overlay = '';
+    /* The compact glass card benefits from the transparent render because its
+       refracted highlights are easy to lose when the scene is cover-cropped. */
+    if (s.id === 'bear-vivid' && typeof SkinArt.source === 'function') {
+      const ball = SkinArt.source(s.id, 'pet');
+      if (ball) overlay = '<img class="skin-glass-ball" src="' + esc(ball) + '" alt="" draggable="false">';
+    }
+    return '<span class="skin-scene-frame skin-scene-frame--' + esc(s.id) + '">' + scene + overlay + '</span>';
+  }
+  return scene;
 }
 
 function skinSwatches() {

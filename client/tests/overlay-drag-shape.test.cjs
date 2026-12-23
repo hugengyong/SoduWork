@@ -92,6 +92,33 @@ const contains = (rects, el) => rects.some((r) =>
   el._x + el._w <= r.x + r.width && el._y + el._h <= r.y + r.height);
 const fullWindow = (r) => r.width >= VIEW_W && r.height >= VIEW_H;
 
+test('the pet, rail and their drag tiles never enter the keyboard map, even beside a menu', () => {
+  const maps = [];
+  const { sandbox, frame, pet, dock } = boot({
+    setOverlayShape: (_input, _visual, _priority, keyboard) => maps.push(Array.from(keyboard)),
+  });
+  frame();
+  assert.deepEqual(maps.at(-1), []);
+  sandbox.beginOverlayDrag(); frame();
+  assert.deepEqual(maps.at(-1), []);
+  sandbox.endOverlayDrag(); frame();
+  const panel = makeEl('menu', 40, 50, 100, 80);
+  const original = sandbox.document.querySelector;
+  let type = 'ctx-menu';
+  panel.matches = selector => selector.split(',').includes('.' + type);
+  sandbox.document.querySelector = selector => selector === '.' + type + '.show' ? panel : original(selector);
+  sandbox.requestOverlayShapeSync(0); frame();
+  const keyboard = maps.at(-1);
+  assert.equal(keyboard.length, 1);
+  assert.ok(contains(keyboard, panel));
+  assert.ok(!contains(keyboard, pet) && !contains(keyboard, dock));
+  // Identical input and painting geometry, but the replacement is pointer-only.
+  type = 'pet-bubble.show.undoable';
+  sandbox.document.querySelector = selector => selector === '.pet-bubble.show.undoable' ? panel : original(selector);
+  sandbox.requestOverlayShapeSync(0); frame();
+  assert.deepEqual(maps.at(-1), []);
+});
+
 test('a hidden renderer reports geometry when animation frames stop, then stops idle scheduling', () => {
   const { sandbox, shapeCalls, frame, advance, frames, timers, pet, dock } = boot();
   pet._w = pet._h = dock._w = dock._h = 0;

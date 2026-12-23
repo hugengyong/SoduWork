@@ -55,6 +55,100 @@ test('remote maintenance actions remain available', async t => {
   assert.ok(h.page.nodes(node => String(JSON.stringify(node.props.children) || '').includes('发送'))[0])
 })
 
+function noticeForm(page) {
+  const field = type => {
+    const section = page.nodes(node => node.props.className?.includes('client-detail-notice'))[0]
+    return page.nodes(node => node.type === type, section)[0].props
+  }
+  return {
+    edit: value => page.act(() => field('input').onChange({ target: { value } })),
+    text: () => field('input').value,
+    send: () => field('button').onClick(),
+    disabled: () => field('button').disabled,
+  }
+}
+
+test('a realtime notice does not invalidate the pending device detail or its fallback', async t => {
+  for (const fails of [false, true]) {
+    const detail = deferred(), receipt = deferred()
+    const { page } = await fixture(t, { clientDetail: () => detail.promise, pushClient: () => receipt.promise })
+    const form = noticeForm(page)
+    form.edit('First notice')
+    const sending = form.send()
+    if (fails) {
+      receipt.resolve({ delivered: false })
+      await sending
+      detail.reject(Error('unavailable'))
+    } else {
+      detail.resolve({ ...client, version: 'fixture-version' })
+      await page.flush()
+      receipt.resolve({ delivered: true })
+      await sending
+    }
+    await page.flush()
+    assert.equal(page.nodes(node => node.props.className === 'client-detail-facts').length, 1)
+    if (!fails) assert.match(JSON.stringify(page.render()), /fixture-version/)
+    assert.equal(form.text(), fails ? 'First notice' : '')
+  }
+})
+
+test('a delivery receipt only clears the submitted draft, including when the next draft has the same text', async t => {
+  const receipts = [], calls = []
+  const { page } = await fixture(t, { pushClient: (...args) => {
+    calls.push(args)
+    const receipt = deferred()
+    receipts.push(receipt)
+    return receipt.promise
+  } })
+  const form = noticeForm(page)
+  form.edit('  First notice  ')
+  const first = form.send()
+  assert.deepEqual(calls, [[client.id, { type: 'notice', text: 'First notice' }]])
+  assert.ok(form.disabled())
+  form.edit('Next notice')
+  receipts[0].resolve({ delivered: true })
+  await first
+  assert.equal(form.text(), 'Next notice')
+  assert.equal(form.disabled(), false)
+
+  const second = form.send()
+  form.edit('')
+  form.edit('Next notice')
+  receipts[1].resolve({ delivered: true })
+  await second
+  assert.equal(form.text(), 'Next notice')
+
+  const retry = form.send()
+  receipts[2].reject(Error('unavailable'))
+  await retry
+  assert.equal(form.text(), 'Next notice')
+  assert.equal(form.disabled(), false)
+})
+
+test('a late notice receipt cannot affect another device or a closed detail', async t => {
+  const first = deferred(), second = deferred()
+  const { page, notices } = await fixture(t, {
+    clientDetail: async id => ({ ...client, id }),
+    pushClient: id => id === client.id ? first.promise : second.promise,
+  })
+  const form = noticeForm(page)
+  form.edit('Device A')
+  const sentToA = form.send()
+  page.render({ client: { ...client, id: 'device-b' } })
+  await page.flush()
+  assert.equal(form.text(), '')
+  form.edit('Device B')
+  const sentToB = form.send()
+  first.resolve({ delivered: true })
+  await sentToA
+  assert.equal(form.text(), 'Device B')
+  assert.equal(form.disabled(), true)
+  page.unmount()
+  second.resolve({ delivered: true })
+  await sentToB
+  assert.deepEqual(notices, [])
+})
+
 test('device update confirmation waits for Hub and retries only an unaccepted request', async t => {
   const updates = [deferred(), deferred()]
   let attempts = 0, detailReads = 0

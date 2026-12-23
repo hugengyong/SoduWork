@@ -309,6 +309,10 @@ html[data-desk-panel="workspace"] #settingsPanel > .set-group {
   color: var(--ink); font-size: var(--settings-text); box-sizing: border-box;
 }
 #settingsPanel .desktop-entries { display: flex; flex-direction: column; }
+#settingsPanel .display-settings { border-color: var(--settings-line); background: var(--settings-paper); }
+#settingsPanel .display-setting-row { min-height: 64px; }
+#settingsPanel .display-setting-row .seg { flex: none; min-width: 132px; }
+#settingsPanel .display-setting-row .seg button { min-width: 34px; }
 #settingsPanel .pref-switch { flex: 1; min-height: 52px; padding-block: 12px; }
 #settingsPanel .pref-row:last-child:not(.pref-switch) { padding-bottom: 0; }
 #settingsPanel .pref-row > div:first-child { min-width: 0; flex: 1 1 150px; }

@@ -113,7 +113,27 @@
       return messageAt >= sentAt;
     });
   }
+  // A device page holds text only. Local media needs the same view-only
+  // archive handle as the explicit details action, never a continuation.
+  let mediaRequest;
+  function requestDeviceMedia(list) {
+    const ref = ctx._ref;
+    if (!ref || mediaRequest?.ref === ref || !ctx._snap.devicePage ||
+        !ctx._snap.execution?.canContinueOnDevice || !ctx._ensure ||
+        !list.querySelector('.nmsg.ai .noutput-gallery [data-media-diagnostic="pending"]')) return;
+    const request = mediaRequest = { ref };
+    const owner = ctx._draftOwnerScope?.(), epoch = ctx._viewEpoch;
+    const current = () => mediaRequest === request && ctx._ref === ref && ctx._viewEpoch === epoch &&
+      ctx._draftOwnerScope?.() === owner && ctx._snap?.devicePage;
+    global.requestAnimationFrame(async () => {
+      if (!current()) return;
+      if (!document.documentElement.classList.contains('soduwork-auth-pending') &&
+          await ctx._ensure(ctx._sessionId, ref)) return;
+      if (current()) { request.failed = true; _render(); }
+    });
+  }
   function reset() {
+    mediaRequest = null;
     global.SoduWorkReadAloud?.stop();
     global.ChatToolDetails?.reset(ctx);
     global.ChatCrew?.close?.();
@@ -943,9 +963,12 @@
         TaskExecutionStream.rowsHtml(state.events, state.status) + '</div>');
     });
     const boundaries = new Set([...workCards, ...approvalCards].map(card => card.index));
-    const { tools: renderTools, folded } = goalMode
-      ? { tools: ChatTools.groupConsecutiveCommands?.(visibleTools, allMessages) || visibleTools, folded: new Set() }
-      : _commandTimeline(ctx._snap, visibleTools, { start: messageStart, boundaries });
+    // Goal turns use the same reasoning-aware command timeline as ordinary turns.
+    // Tool-only thinking messages fold into their related activity batch while
+    // raw messages and tool receipts remain available through expansion.
+    const { tools: renderTools, folded } = _commandTimeline(ctx._snap, visibleTools, {
+      start: messageStart, boundaries,
+    });
     const toolsByMessage = new Map();
     renderTools.forEach((tool) => {
       const after = Math.max(0, Number(tool && tool.after) || 0);
@@ -1218,9 +1241,11 @@
       '[data-task-stream] .ntool.open[data-dks-node], [data-task-stream] .nthink[data-dks-user-open]'))
       .map(node => [node.closest('[data-task-stream]').dataset.taskStream, node.dataset.dksNode,
         node.classList.contains('open'), node.classList.contains('is-live')]);
-    const historyIndexLoading = ctx._snap.localReplica === true && ctx._outAt === '' && typeof ctx._api?.()?.outputs === 'function';
-    if (historyIndexLoading && ctx._snap.hasArchivedOutputs)
-      parts.push('<div class="nhistory-outputs-loading" data-chat-node="history-outputs-loading" role="status">' + uiText('正在读取成果…') + '</div>');
+    const historyIndexLoading = ctx._snap.localReplica === true && ctx._outAt === '' && typeof ctx._api?.()?.outputs === 'function' &&
+      (!ctx._snap.devicePage || (ctx._snap.execution?.canContinueOnDevice && !(mediaRequest?.ref === ctx._ref && mediaRequest?.failed)));
+    if (historyIndexLoading && ctx._snap.hasArchivedOutputs && !ctx._outs?.length)
+      parts.push('<div class="nhistory-outputs-loading" data-chat-node="history-outputs-loading" role="status" aria-label="' +
+        ctx.esc(uiText('正在读取成果…')) + '"><span aria-hidden="true"></span></div>');
     const rawMessageHtml = parts.join('');
     /* Structural stream updates retain preceding final cards. Token-only
        updates still use _patchLiveStream above; current files are decorated
@@ -1298,6 +1323,7 @@
       ConversationAttachments.hydrateMessageImages(list, { ref: ctx._ref, api: ctx._api() });
     }
     global.ChatMedia?.hydrate(list);
+    if (historyIndexLoading && ctx._snap.devicePage) requestDeviceMedia(list);
     if (global.ChatOutputLinks) {
       ChatOutputLinks.hydrateImages(list, ctx._outs || [], { ref: ctx._ref, api: ctx._api() });
       ChatOutputLinks.hydrateVideos(list, ctx._outs || [], { ref: ctx._ref, api: ctx._api() });

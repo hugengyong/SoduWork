@@ -37,6 +37,15 @@ function fields(value) {
 }
 function project(card) {
   const state = card.state || {};
+  const receipt = state.receipt && fields(state.receipt);
+  // A card can predate creation by days. Only the receipt has the confirmed
+  // creation time. Older display prefixes without it stay undated.
+  if (receipt && card.actionId === 'work.requirement.create') {
+    const value = state.receipt.createdAt;
+    const createdAt = typeof value === 'string' && /^\d{4}-\d\d-\d\d(?:[T ][\d:.]+(?:Z|[+-]\d\d:?\d\d)?)?$/.test(value)
+      ? Date.parse(value) : number(value);
+    if (createdAt > 0) receipt.createdAt = createdAt;
+  }
   const after = card.seed?.transcriptAnchor?.after;
   const phase = phases.has(state.phase) ? state.phase : 'draft';
   const files = Array.isArray(card.files) ? card.files : [];
@@ -50,7 +59,7 @@ function project(card) {
     createdAt: number(card.createdAt), updatedAt: number(card.updatedAt), prompt: text(card.prompt),
     seed: Number.isSafeInteger(after) && after >= -1 ? { transcriptAnchor: { after } } : {},
     state: { phase, draft: fields(state.draft || state), proposal: fields(state.proposal),
-      ...(state.receipt ? { receipt: fields(state.receipt) } : {}), error: redact(text(state.error)) },
+      ...(receipt ? { receipt } : {}), error: redact(text(state.error)) },
     files: names.slice(0, 32).map(name => ({ name })) };
 }
 function displayCards(cards) {

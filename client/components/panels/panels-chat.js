@@ -358,6 +358,31 @@
       if (ref === _ref && epoch === _viewEpoch) void _pullOuts();
     }, 150);
   }
+  function paintOutputs(files, replyFiles, partial = false) {
+    // Leave unmatched media pending until the remote inventory arrives.
+    const key = partial ? '' : JSON.stringify(replyFiles.length ? [files, replyFiles] : files);
+    if (partial || key !== _outAt) { _outAt = key; _outs = files.slice(); _replyFiles = replyFiles; _render(); }
+  }
+  let pluginChanges = 0;
+  async function checkInstalled(files, isCurrent) {
+    // Catalog workers coalesce concurrent reads. If the user installed or removed a
+    // plugin during one, wait for that read to finish before asking for a fresh one.
+    let generation, checked;
+    do {
+      generation = pluginChanges;
+      checked = await global.ChatPluginDraftPlacement.withInstallState(files, global.soduWorkAPI?.personalPlugins);
+    } while (generation !== pluginChanges && isCurrent());
+    return checked;
+  }
+  global.addEventListener?.('soduwork:plugins-changed', async event => {
+    if (event.detail?.platformStatusOnly) return;
+    pluginChanges++;
+    if (!_ref || !_outs.some(file => global.ChatPluginDraftPlacement?.installChecksum(file))) return;
+    const files = _outs, epoch = _viewEpoch, ref = _ref;
+    const current = () => files === _outs && epoch === _viewEpoch && ref === _ref;
+    const checked = await checkInstalled(files, current);
+    if (current()) paintOutputs(checked, _replyFiles);
+  });
   if (typeof global.addEventListener === 'function') global.addEventListener('soduwork-task-source', event => {
     if (event.detail?.state === 'ready' && _snap?.execution?.requirementPreview && _collabTasks.size) _renderQueue(_mount());
   });
@@ -406,10 +431,11 @@
     const requirementPreview = _snap?.execution?.requirementPreview === true;
     const isCurrent = () => request === _outRequest && ref === _ref && epoch === _viewEpoch;
     let replyFiles = [];
-    const paint = files => {
+    const paint = (files, partial = false) => {
       if (!isCurrent()) return;
-      const key = JSON.stringify(replyFiles.length ? [files, replyFiles] : files);
-      if (key !== _outAt) { _outAt = key; _outs = files.slice(); _replyFiles = replyFiles; _render(); }
+      // A plugin draft still needs its installed state from the local catalog.
+      if (partial && (_outAt || files.some(file => global.ChatPluginDraftPlacement?.installChecksum(file)))) return;
+      paintOutputs(files, replyFiles, partial);
     };
     let shouldRetry = false;
     const latestUser = (_snap?.messages || []).findLastIndex(message => message?.role === 'user');
@@ -445,7 +471,7 @@
           ...(requirementPreview ? {
             requirementDeliveryReceipts: _snap.requirementDeliveryReceipts || {},
             onLocal: files => { if (files.length) paint(files); }, isCurrent,
-          } : {}),
+          } : { onHistoryFiles: files => paint(files, true) }),
         })
         : await api.outputs(ref).then(r => {
           if (!r || r.ok === false) throw Error('成果索引暂时不可用');
@@ -469,6 +495,8 @@
         (_snap?.execution?.cloud ? _snap.execution.taskId : '') || '');
       if (cloudTaskId) files = files.map(file => file.taskId === cloudTaskId && !file.remoteMaterialized
         ? { ...file, cloudPending: true } : file);
+      if (isCurrent() && files.some(file => global.ChatPluginDraftPlacement?.installChecksum(file)))
+        files = await checkInstalled(files, isCurrent);
       const waitingForHistory = _snap?.localReplica && !live && !requirementPreview && !files.length &&
         (_snap.hasArchivedOutputs || localOutputMayBeLate);
       if (waitingForHistory && retry < 2) shouldRetry = true;
@@ -969,6 +997,7 @@
         _paintBar();
         _render();
         const target = _ref;
+        if (localRead.labelsPending && target) void global.ChatComposerBindings.refreshDeviceLabels(context);
         const painted = () => {
           if (_ref !== target || _entryRequest !== entryRequest) return;
           const timing = localRead.timing;

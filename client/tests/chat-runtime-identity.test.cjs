@@ -172,6 +172,45 @@ test('a loaded device page does not project the account default as an archive pe
   assert.equal(f.state().accessPolicy.mode, 'readonly');
 });
 
+test('late device labels refresh the composer without granting access or overwriting a newer selection', async t => {
+  const f = fixture(t, 'done', { adapterId: 'pi', devicePage: true, localReplica: true,
+    execution: { readOnly: true, canContinueOnDevice: true } });
+  const saved = { name: 'saved', providerId: 'archive', model: { id: 'saved', label: 'Saved' } };
+  const chosen = { name: 'chosen', model: { id: 'chosen', label: 'Chosen' } };
+  const refresh = () => f.window.ChatComposerBindings.refreshDeviceLabels(f.ctx);
+  let resolve;
+  f.ctx._api = () => ({ snapshot: (ref, options) => {
+    assert.equal(ref, 'same-ref');
+    assert.equal(options.readLabels, true);
+    return new Promise(done => { resolve = () => done({ ok: true, labels: {
+      modelSelection: saved, previewAccessMode: 'full', accessPolicy: { mode: 'full' } } }); });
+  } });
+  const paint = t.mock.method(f.ctx, '_paintBar');
+  const old = refresh();
+  f.ctx._viewEpoch++;
+  resolve(); await old;
+  assert.equal(paint.mock.callCount(), 0);
+  const current = refresh();
+  resolve(); await current;
+  assert.equal(paint.mock.callCount(), 1);
+  assert.equal(f.state().selection.name, 'saved');
+  assert.equal(f.ctx._sessionOptions.archivedModelName, 'saved');
+  assert.equal(f.root.querySelector('#nchatModeName').textContent, '完全访问');
+  assert.equal(f.ctx._sessionOptions.accessMode, undefined);
+  assert.equal(f.ctx._snap.accessPolicy, undefined);
+  assert.equal(f.state().accessPolicy, null);
+  const changed = refresh();
+  f.options.modelSelected(chosen);
+  f.ctx._sessionOptions.accessMode = 'readonly';
+  resolve(); await changed;
+  assert.equal(f.state().selection.name, 'chosen');
+  assert.equal(f.state().previewAccessMode, undefined);
+  const switched = refresh();
+  f.select('qwen');
+  resolve(); await switched;
+  assert.equal(f.ctx._snap.previewAccessMode, undefined);
+});
+
 test('a draft rechecks the chosen runtime on click, even when the open picker still lists it', async t => {
   const f = fixture(t);
   const runtime = { id: 'cursor', modelMode: 'account', availability: { ok: true } };

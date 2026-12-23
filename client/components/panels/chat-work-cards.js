@@ -25,8 +25,8 @@
     enabled: '启用', flow: '工作流', status: '状态', result: '处理结果', warn: '提示',
   };
   const savedValues = {
-    priority: { urgent: '紧急', high: '高', normal: '普通', low: '低' },
-    kind: { requirement: '需求', task: '任务', bug: '缺陷' },
+    priority: { urgent: '紧急', critical: '紧急', high: '高', normal: '普通', low: '低' },
+    kind: { requirement: '需求', task: '任务', bug: '缺陷', other: '其它' },
     visibility: { related: '仅相关人可见', team: '团队可见' },
     status: { todo: '待办', doing: '进行中', done: '已完成', cancelled: '已取消' },
     every: { once: '仅一次', hourly: '每小时', daily: '每天', weekly: '每周', monthly: '每月', custom: '自定义' },
@@ -676,36 +676,89 @@
         paintRecord(record, slot);
       }
     }
-    function paintSaved(record, row, expanded) {
-      const { draft, proposal, receipt, error, phase } = record.state;
+    // Reuse the live receipt templates without mounting a singleton editor,
+    // reading the current account's tasks or attaching submission handlers.
+    function paintReceipt(record, row, values) {
+      const { phase, receipt } = record.state;
+      if (phase !== 'succeeded' || !receipt || !isInline(record) || (receipt.gone && !isRequirement(record))) return null;
+      const requirement = isRequirement(record);
+      const renderer = requirement ? global.ComposeDraftSubmit : global.WorkAutomationSheet;
+      if (!renderer?.renderReceipt || (requirement && !ctx.esc)) return null;
+      const append = (parent, className) => {
+        const node = document.createElement('div');
+        node.className = className; parent.appendChild(node);
+        return node;
+      };
+      const prefix = requirement ? 'wes' : 'waz';
+      row.className = 'nchat-work-record pui-surface pui-surface-inline ' + prefix + '-plugin-surface';
+      const layer = append(row, prefix + '-layer entered' + (requirement ? ' is-task is-inline is-complete' : ''));
+      const body = append(append(layer, prefix + '-sheet'), prefix + '-body');
+      const title = values.title || record.prompt;
+      if (requirement) {
+        renderer.renderReceipt(append(body, 'wes-task-host cp-draft show'), {
+          ...receipt, title, priority: values.priority, kind: values.kind, esc: ctx.esc,
+          variant: 'sheet', persistent: true, historyOnly: true,
+        });
+      } else {
+        renderer.renderReceipt(body, { ...values, title }, { name: values.assigneeName }, null, { historyOnly: true });
+      }
+      return body;
+    }
+    function savedDetails(record, values, expanded) {
       const details = document.createElement('details'); details.className = 'nchat-work-saved';
-      details.open = expanded ?? Boolean(localView.workOnly);
+      details.open = expanded;
       const summary = document.createElement('summary'); summary.textContent = '已保存的内容';
       const fields = document.createElement('dl');
-      const add = (label, value) => {
+      const add = (label, value, name) => {
         const term = document.createElement('dt'), description = document.createElement('dd');
         term.textContent = label; description.dataset.userContent = '';
-        description.textContent = Array.isArray(value) ? value.join('\n') : String(value);
+        if (name === 'tags' && Array.isArray(value)) {
+          description.className = 'nchat-work-tags';
+          for (const tag of value) {
+            const chip = document.createElement('span'); chip.className = 'rq-tag-chip';
+            chip.textContent = tag; description.appendChild(chip);
+          }
+        } else if (['check', 'checklist', 'acceptance', 'acceptanceCriteria'].includes(name) && Array.isArray(value)) {
+          description.className = 'cp-cks';
+          value.forEach((item, index) => {
+            const line = document.createElement('div'); line.className = 'cp-ck';
+            const number = document.createElement('span'); number.className = 'cp-ck-n';
+            number.textContent = String(index + 1);
+            const text = document.createElement('span'); text.textContent = item;
+            line.append(number, text); description.appendChild(line);
+          });
+        } else description.textContent = Array.isArray(value) ? value.join('\n') : String(value);
         fields.append(term, description);
       };
-      const values = { ...draft, ...proposal, ...receipt };
       for (const [name, label] of Object.entries(savedLabels)) {
         const value = values[name];
         if (value === null || value === undefined || value === '') continue;
-        const labels = savedValues[name];
+        const labels = name === 'kind' ? { ...savedValues.kind, ...global.Requirements?.kinds } : savedValues[name];
         add(label, typeof value === 'boolean' ? value ? '是' : '否' :
-          labels && Object.hasOwn(labels, value) ? labels[value] : value);
+          labels && Object.hasOwn(labels, value) ? labels[value] : value, name);
       }
       if (record.files?.length) add('附件', record.files.map(file => file.name));
-      if (error) add('上次操作提示', error);
-      if (fields.childElementCount) details.append(summary, fields);
+      if (record.state.error) add('上次操作提示', record.state.error);
+      if (!fields.childElementCount) return null;
+      details.append(summary, fields);
+      return details;
+    }
+    function paintSaved(record, row, expanded, status, title) {
+      const { draft, proposal, receipt, phase } = record.state;
+      const values = { ...draft, ...proposal, ...receipt };
+      const body = paintReceipt(record, row, values);
+      if (!body) row.append(status, title);
+      const details = savedDetails(record, values, expanded ?? (!body && Boolean(localView.workOnly)));
       if (!isInline(record) || (phase === 'succeeded' && receipt?.gone)) {
-        if (fields.childElementCount) row.appendChild(details);
+        if (details) (body || row).appendChild(details);
         return;
       }
-      const button = document.createElement('button'); button.type = 'button'; button.className = 'sw-btn sw-btn-subtle';
-      button.textContent = phase === 'succeeded' ? isRequirement(record) ? '查看需求' : '管理自动化' :
-        phase === 'cancelled' ? '查看记录' : phase === 'submitting' ? '确认保存结果' : '继续编辑';
+      const button = body ? body.querySelector('[data-cp-history-open],[data-waz-open]') : document.createElement('button');
+      if (!body) {
+        button.type = 'button'; button.className = 'sw-btn sw-btn-subtle';
+        button.textContent = phase === 'succeeded' ? isRequirement(record) ? '查看需求' : '管理自动化' :
+          phase === 'cancelled' ? '查看记录' : phase === 'submitting' ? '确认保存结果' : '继续编辑';
+      }
       const feedback = document.createElement('span'); feedback.setAttribute('role', 'status');
       feedback.hidden = true;
       button.onclick = async () => {
@@ -718,8 +771,9 @@
           feedback.hidden = false;
         } finally { button.disabled = false; }
       };
-      row.append(button, feedback);
-      if (fields.childElementCount) row.appendChild(details);
+      if (body) button.parentElement.appendChild(feedback);
+      else row.append(button, feedback);
+      if (details) (body || row).appendChild(details);
     }
     function paintRecord(record, destination) {
       // A requirement is prepared asynchronously. Keep its transcript slot empty
@@ -729,7 +783,11 @@
           !cardHost(record)?.querySelector('.pui-surface')) return;
       if (active === record && (!isRequirement(record) || cardHost(record)?.querySelector('.pui-surface'))) return;
       if (!destination) return;
-      const version = (record.historyOnly ? 'history:' : '') + String(record.version || 0) + ':' + String(record.revision || 0);
+      // Closing a form paints before the queued write settles. A successful
+      // flush can leave both revisions unchanged, but must unblock the action.
+      const saving = record.closed && (record.pending || (record.dirty && !record.error));
+      const saveState = saving ? 'saving' : record.closed && record.error ? 'retry' : '';
+      const version = (record.historyOnly ? 'history:' : '') + String(record.version || 0) + ':' + String(record.revision || 0) + ':' + saveState;
       if ((isInline(record) || record.historyOnly) && destination.dataset.workCardVersion === version &&
           destination.querySelector('.nchat-work-record')) return;
       const expanded = record.historyOnly ? destination.querySelector('.nchat-work-saved')?.open : undefined;
@@ -753,9 +811,11 @@
         if (record.state.receipt?.gone) status.textContent = '已删除';
         if (record.state.phase === 'submitting') status.textContent = '上次提交尚未确认';
         if (record.state.phase === 'submitted') status.textContent = '已提交';
-        row.append(prompt, status, title);
-        paintSaved(record, row, expanded);
+        const turnPrompt = isInline(record) && global.PluginUIHost?.turnPrompt;
+        if (!turnPrompt) row.appendChild(prompt);
+        paintSaved(record, row, expanded, status, title);
         destination.appendChild(row);
+        if (turnPrompt && record.prompt) turnPrompt(row, prefix.textContent + record.prompt);
         return;
       }
       const open = document.createElement('button'); open.type = 'button'; open.className = 'cp-ghost';
@@ -769,9 +829,9 @@
       // A closed editor with a pending or failed write must not reopen its old
       // form. Let the user retry the durable write first, then require a fresh
       // explicit edit authorization from the passive projection.
-      if (record.closed && (record.pending || record.dirty || record.error)) {
-        open.textContent = record.pending ? '正在保存' : '重试保存';
-        open.disabled = Boolean(record.pending);
+      if (saveState) {
+        open.textContent = saving ? '正在保存' : '重试保存';
+        open.disabled = Boolean(saving);
         open.onclick = () => {
           if (record.pending) return;
           record.error = '';

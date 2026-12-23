@@ -159,6 +159,7 @@
       arrow: '<path d="M5 12h14m-5-5 5 5-5 5"/>',
       pin: '<path d="m14.5 4.5 5 5-2.4 2.4-.3 4.1-2.4 2.4-1.8-4.1-3.2-3.2-4.1-1.8 2.4-2.4 4.1-.3z"/><path d="m13 13-5.5 5.5M7 18.5l-1.5 1.5"/>',
       task: '<rect x="5" y="4" width="14" height="16" rx="3"/><path d="M9 9h6M9 13h6M9 17h3"/>',
+      inbox: '<path d="M4 6h16v12H4z"/><path d="M4 13h4l2 2h4l2-2h4"/>',
       check: '<path d="m5 12 4 4L19 6"/>',
       search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
       close: '<path d="m7 7 10 10M17 7 7 17"/>',
@@ -406,7 +407,7 @@
     const selected = tasks.find(task => String(task.id) === ui.selection);
     const busy = Boolean(picker.submitting);
     const project = task => text(task.projectName || (task.project || {}).name || task.repoName ||
-      (task.workRouting || {}).projectName || task.source, '独立需求');
+      (task.workRouting || {}).projectName, '');
     const rows = tasks.map(task => {
       const title = text(task.title || task.name, '未命名需求'), meta = project(task);
       const reason = policy?.compatibility(task, context) || '', relation = policy?.relation(task,context) || 'unbound';
@@ -415,14 +416,17 @@
         '" tabindex="' + (checked || !ui.selection && task === tasks[0] ? 0 : -1) +
         '" data-collab-task-select="' + esc(task.id) + '" data-task-title="' + esc(title + ' ' + meta) +
         '" data-project-id="' + esc(task.projectId || '') + '" data-related="' + (['project','repo'].includes(relation) ? 'true' : 'false') +
-        '"' + (busy || reason ? ' disabled' : '') + '><span class="ncollab-picker-task-icon">' + icon('task') +
+        '"' + (busy || reason ? ' disabled' : '') + '><span class="ncollab-picker-radio">' + icon('check') +
         '</span><span class="ncollab-picker-copy"><b>' + esc(title) +
-        '</b><small>' + esc(meta) + '</small>' + (reason ? '<small class="ncollab-picker-reason">' + esc(reason) + '</small>' : '') +
-        '</span><span class="ncollab-picker-radio">' + icon('check') + '</span></button>';
+        '</b>' + (meta ? '<small>' + esc(meta) + '</small>' : '') +
+        (reason ? '<small class="ncollab-picker-reason">' + esc(reason) + '</small>' : '') + '</span></button>';
     }).join('');
+    const submit = '<button type="button" class="ncollab-picker-submit ncollab-picker-submit-head" data-collab-picker-submit' +
+      (!selected || busy || picker.loading || policy?.compatibility(selected,context) ? ' disabled' : '') + '>' +
+      (busy ? '<span class="ncollab-notice-spinner"></span>正在确认…' : '在本会话执行') + '</button>';
     return '<div class="ncollab-picker" role="dialog" aria-modal="false" aria-labelledby="ncollabPickerTitle" aria-busy="' + busy + '">' +
       '<header class="ncollab-picker-head"><span class="ncollab-picker-mark">' + icon('queue') +
-      '</span><div><h2 id="ncollabPickerTitle">选择需求</h2></div>' +
+      '</span><div><h2 id="ncollabPickerTitle">选择需求</h2></div>' + submit +
       '<button type="button" class="ncollab-close" data-collab-picker-close aria-label="关闭需求选择">' + icon('close') + '</button></header>' +
       '<label class="ncollab-picker-search">' + icon('search') +
       '<input type="search" data-collab-search aria-label="搜索待办需求" placeholder="搜索需求名称或工程"' +
@@ -431,21 +435,14 @@
       (context.projectId || context.repoId ? '<option value="related"' + (ui.scope === 'related' ? ' selected' : '') + '>本项目 / 本工程</option>' : '') +
       '<option value="all"' + (ui.scope === 'all' ? ' selected' : '') + '>全部需求</option>' +
       projects.map(([id,name]) => '<option data-user-content value="' + esc(id) + '"' + (ui.scope === id ? ' selected' : '') + '>' + esc(name) + '</option>').join('') + '</select></div>' : '') +
-      '<div class="ncollab-picker-caption"><span>可添加的待办 <b data-collab-match-count>' + tasks.length +
-      '</b></span></div>' +
       (picker.error ? '<div class="ncollab-picker-error" role="alert"><span>' + esc(picker.error) +
         '</span><button type="button" data-collab-picker-retry' + (busy ? ' disabled' : '') + '>重试</button></div>' : '') +
       '<div class="ncollab-picker-list" role="radiogroup" aria-label="选择要加入的待办需求">' +
       (picker.loading ? '<div class="ncollab-picker-empty" role="status"><span class="ncollab-notice-spinner"></span><b>正在读取待办需求</b></div>' :
-        rows || (picker.error ? '' : '<div class="ncollab-picker-empty">' + icon('check') +
-        '<b>暂无可添加的待办</b></div>')) +
+        rows || (picker.error ? '' : '<div class="ncollab-picker-empty ncollab-picker-empty-state">' + icon('inbox') +
+        '<b>暂无需求</b></div>')) +
       '<div class="ncollab-picker-empty" data-collab-no-match hidden>' + icon('search') +
-      '<b>没有找到匹配的需求</b></div></div>' +
-      '<footer class="ncollab-picker-foot"><div><b data-collab-selection-title title="' + esc(selected && selected.title || '') + '">' +
-      esc(selected && (selected.title || selected.name) || '未选择需求') +
-      '</b></div><button type="button" class="ncollab-picker-submit" data-collab-picker-submit' +
-      (!selected || busy || picker.loading || policy?.compatibility(selected,context) ? ' disabled' : '') + '>' + (busy ? '<span class="ncollab-notice-spinner"></span>正在确认…' :
-      '在本会话执行' + icon('arrow')) + '</button></footer></div>';
+      '<b>没有找到匹配的需求</b></div></div></div>';
   }
 
   function renderView(host, state, fire, pin, collapsed, ui) {
@@ -592,8 +589,6 @@
         });
         const empty = host.querySelector('[data-collab-no-match]');
         if (empty) empty.hidden = matches > 0 || !state.picker?.tasks?.length || Boolean(state.picker && (state.picker.loading || state.picker.error));
-        const count = host.querySelector('[data-collab-match-count]');
-        if (count) count.textContent = matches;
         const rows = Array.from(host.querySelectorAll('.ncollab-picker-row'));
         const selected = rows.find(row => !row.hidden && !row.disabled && row.getAttribute('data-collab-task-select') === ui.selection);
         rows.forEach(row => row.tabIndex = row === (selected || rows.find(n => !n.hidden && !n.disabled)) ? 0 : -1);
@@ -603,8 +598,6 @@
           rows.forEach(row => row.setAttribute('aria-checked', 'false'));
           const submit = host.querySelector('[data-collab-picker-submit]');
           if (submit) submit.disabled = true;
-          const title = host.querySelector('[data-collab-selection-title]');
-          if (title) { title.textContent = '选择一项待办需求'; title.title = ''; }
         }
       },
       close(restoreFocus = true) {

@@ -26,6 +26,31 @@
     if (previous.historyRecovery && !next.historyRecovery) merged.historyRecovery = previous.historyRecovery;
     return merged;
   }
+  async function refreshDeviceLabels(ctx) {
+    const ref = ctx._ref, epoch = ctx._viewEpoch, scope = ctx._draftScopeEpoch;
+    const owner = ctx._draftOwnerScope?.(), initial = ctx._snap?.modelSelection;
+    let response;
+    try { response = await ctx._api().snapshot(ref, { readLabels: true }); }
+    catch { return; } // The transcript remains usable without optional labels.
+    const draft = ctx._sessionOptions;
+    if (!response?.ok || !response.labels || ref !== ctx._ref || epoch !== ctx._viewEpoch ||
+        scope !== ctx._draftScopeEpoch || owner !== ctx._draftOwnerScope?.() ||
+        !ctx._snap?.devicePage || draft.deviceRuntimeSelected) return;
+    // Copy presentation fields only. A late badge cannot grant access or
+    // replace a choice made while this page was reading the archive.
+    const { modelSelection, previewAccessMode } = response.labels;
+    const patch = {};
+    if (previewAccessMode && !draft.accessMode) patch.previewAccessMode = previewAccessMode;
+    if (modelSelection?.name && !draft.deviceModelSelected && ctx._snap.modelSelection === initial) {
+      patch.modelSelection = modelSelection;
+      draft.archivedModelName = draft.modelName = modelSelection.name;
+      draft.modelProviderId = modelSelection.providerId || '';
+    }
+    if (!Object.keys(patch).length) return;
+    ctx._snap = { ...ctx._snap, ...patch };
+    ctx._rememberConversationSnapshot?.(ctx._sessionId, ctx._snap);
+    ctx._paintBar();
+  }
   const nextMessageWindowSize = current => Math.min(2000, Math.max(80, Number(current) || 80) + 80);
   // Empty and form-only conversations use new-session options; selecting an option does not initialize an Agent.
   function createDraftControls(ctx) {
@@ -805,7 +830,10 @@ function _bind(el) {
           if (ctx._snap?.workOnly) void ctx._workCards?.saveDraftSelection?.(); }
         if (ctx._composerControls && typeof ctx._composerControls.render === 'function') ctx._composerControls.render(); },
     });
-    el.querySelector('[data-chat-requirement]')?.addEventListener('click', () => { void ctx._openTaskPicker(); });
+    el.querySelector('[data-chat-requirement]')?.addEventListener('click', () => {
+      if (ctx._collabState?.().picker?.open) ctx._collabAction?.('picker-close');
+      else void ctx._openTaskPicker();
+    });
     el.querySelector('#nchatQueue').addEventListener('click', (event) => {
       const rework = event.target.closest('[data-task-rework]');
       if (rework) { void ctx._collabAction('rework-task', { taskId: rework.getAttribute('data-task-rework') }); return; }
@@ -1268,5 +1296,5 @@ function _toggleChatMic() {
 
   return { _bind, _bindWorkbenchReference, _mount, _loadChatSkills, _openPluginBuilder, _toggleChatMic };
   }
-  global.ChatComposerBindings = { create, createDraftControls, outputPreviewButton, _nextMessageWindowSize: nextMessageWindowSize };
+  global.ChatComposerBindings = { create, createDraftControls, refreshDeviceLabels, outputPreviewButton, _nextMessageWindowSize: nextMessageWindowSize };
 })(window);

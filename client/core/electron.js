@@ -371,10 +371,13 @@ function _companionInputRects(el,rect){
 function _syncOverlayShape(settled){
   if(!IS_ELECTRON||!window.soduWorkAPI||!soduWorkAPI.setOverlayShape)return;
   syncCompanionLayer();
-  const els=interactiveEls(),rects=[],visualRects=[];
+  const els=interactiveEls(),rects=[],visualRects=[],keyboardRects=[];
   for(let i=0;i<els.length;i++){
     const r=_shapeRect(els[i]);
     if(!r)continue;
+    // Only transient panels and menus need a key window on macOS. Never
+    // expand their keyboard area to the painting tile used during a drag.
+    if(els[i].matches?.('.img-viewer,.dock-more,.panel,.ctx-menu'))keyboardRects.push(r);
     const visual=_dragMode?_dragTile(els[i],r):_shapeEnvelope(els[i],r,settled);
     visualRects.push(visual);
     const bands=_companionInputRects(els[i]);
@@ -392,14 +395,14 @@ function _syncOverlayShape(settled){
   // While native capture owns input, only a changed tile or another visible
   // surface needs a report. Otherwise even a one-pixel move changes every band.
   const captured=_capturedOverlayDrag();
-  const regions=shapeKey(rects)+';'+shapeKey(visualRects);
+  const regions=shapeKey(rects)+';'+shapeKey(visualRects)+';'+shapeKey(keyboardRects);
   if(captured && regions===_lastShapeKey)return;
   const petPriorityRects=_petPriorityRects();
   const key=captured?regions:regions+';'+shapeKey(petPriorityRects);
   if(key===_lastShapeKey)return;
   _lastShapeKey=key;
   _lastShapeRects=rects;
-  soduWorkAPI.setOverlayShape(rects,visualRects,petPriorityRects);
+  soduWorkAPI.setOverlayShape(rects,visualRects,petPriorityRects,keyboardRects);
 }
 // Let the dock yield to the workspace without changing its saved visibility.
 if(IS_ELECTRON && window.soduWorkAPI?.onDockSuppression){

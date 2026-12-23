@@ -9,11 +9,20 @@
   const t = text => global.SoduWorkI18n?.t(text, text) || text;
   const motion = document.getElementById('titlebarMotion');
   const previewKey = 'soduwork.skin-flow.previewed';
-  let ready = false, active = true, limited = false, pending, intro, done;
+  const revealDelay = 1200;
+  const idleTimeout = 10000;
+  const flowExitDuration = 520;
+  let ready = false, active = true, limited = false, pending, intro, done, leaveTimer;
   let previewRequested = false, previewOwner;
   const foreground = () => active && document.hasFocus() && !document.hidden &&
     !root.classList.contains('soduwork-auth-pending') &&
     !global.ClientAuth?.isLoginReloadPending?.();
+
+  function cancelLeave() {
+    clearTimeout(leaveTimer);
+    leaveTimer = null;
+    root.removeAttribute('data-flow-leaving');
+  }
 
   function ownerKey() {
     const user = global.ClientAuth?.snapshot()?.user;
@@ -24,7 +33,9 @@
   function paint() {
     const id = currentSkinId();
     const style = intro ? 'flow' : currentVisualStyle();
-    const enabled = cfg.titlebarMotion !== false;
+    // The first-look guide always demonstrates motion when the platform allows it.
+    const enabled = intro ? true : cfg.titlebarMotion !== false;
+    if (style === 'flow' && root.hasAttribute('data-flow-leaving')) cancelLeave();
     const flow = style === 'flow' && !!SkinArt.source(id, 'hero');
     root.toggleAttribute('data-flow-visible', flow);
     _syncSeg('visualStyleSeg', 'style', style);
@@ -36,13 +47,27 @@
     else if (!flow) delete root.dataset.flowSkin;
   }
 
-  function finish() {
+  function finish({ preserveFlow = false } = {}) {
     if (!intro) return;
-    clearTimeout(intro.timer);
+    clearTimeout(intro.revealTimer);
+    clearTimeout(intro.idleTimer);
     intro.notice.remove();
     intro = null;
     root.removeAttribute('data-flow-intro');
-    paint();
+    if (preserveFlow || currentVisualStyle() === 'flow' || !root.hasAttribute('data-flow-visible')) {
+      cancelLeave();
+      paint();
+      return;
+    }
+    // Keep the skin art mounted while the ribbon and composer edge fade out.
+    cancelLeave();
+    root.setAttribute('data-flow-leaving', '');
+    root.removeAttribute('data-flow-visible');
+    leaveTimer = setTimeout(() => {
+      leaveTimer = null;
+      root.removeAttribute('data-flow-leaving');
+      paint();
+    }, flowExitDuration);
   }
 
   function interrupt() {
@@ -51,11 +76,19 @@
     finish();
   }
 
-  function saveStyle(style, explicit = false) {
-    if (cfg.visualStyle === style) return;
-    cfg.visualStyle = style;
-    if (explicit) saveCfg('visualStyle');
+  function saveStyle(style, explicit = false, enableMotion = false) {
+    const styleChanged = cfg.visualStyle !== style;
+    const motionChanged = enableMotion && cfg.titlebarMotion !== true;
+    if (!styleChanged && !motionChanged) return;
+    if (styleChanged) cfg.visualStyle = style;
+    if (motionChanged) cfg.titlebarMotion = true;
+    if (explicit) saveCfg('visualStyle', 'titlebarMotion');
     else saveCfg();
+  }
+
+  function markSeen(key) {
+    if (key === previewOwner) return;
+    try { localStorage.setItem(key, '1'); } catch { /* Keep the local preview usable. */ }
   }
 
   function needsGuide(key) {
@@ -63,14 +96,8 @@
     try { return !localStorage.getItem(key) && !global.sessionStorage.getItem(key); } catch { return false; }
   }
 
-  function keepFlow(key) {
-    if (key !== previewOwner) {
-      try { localStorage.setItem(key, '1'); } catch { return; }
-    }
-    saveStyle('flow');
-  }
-
   function present(key) {
+    cancelLeave();
     const notice = document.createElement('aside');
     notice.className = 'skin-flow-guide';
     notice.setAttribute('role', 'region');
@@ -90,8 +117,10 @@
     }
     function choose(style) {
       if (ownerKey() !== key) return finish();
-      saveStyle(style, true);
-      finish();
+      done = key;
+      markSeen(key);
+      saveStyle(style, true, style === 'flow');
+      finish({ preserveFlow: style === 'flow' });
     }
     action('保留', () => choose('flow'), true).title = t('保留流光');
     action('取消', () => choose('minimal')).title = t('极简');
@@ -105,12 +134,16 @@
     intro = { key, notice, view: root.dataset.workspaceView };
     root.setAttribute('data-flow-intro', '');
     paint();
-    intro.timer = setTimeout(() => {
+    intro.revealTimer = setTimeout(() => {
       if (blocked() || key !== ownerKey()) return interrupt();
-      if (key !== previewOwner) keepFlow(key);
+      markSeen(key);
       notice.hidden = false;
       label.textContent = t('喜欢这道流光吗？');
-    }, 3900);
+      intro.idleTimer = setTimeout(() => {
+        if (ownerKey() !== key || !intro || intro.key !== key) return finish();
+        choose('minimal');
+      }, idleTimeout);
+    }, revealDelay);
   }
 
   function blocked() {
@@ -149,11 +182,12 @@
   }
 
   function sync() {
-    // Leaving the initial view accepts the glow, even during the startup delay.
+    // Leaving the initial view dismisses the temporary guide and restores Minimal.
     const guide = intro || pending;
     if (guide?.view && guide.view !== root.dataset.workspaceView && guide.key === ownerKey()) {
       done = guide.key;
-      if (intro || needsGuide(guide.key)) keepFlow(guide.key);
+      markSeen(guide.key);
+      saveStyle('minimal', true);
       finish();
     } else if (intro && (intro.key !== ownerKey() || (intro.notice.hidden && blocked()))) {
       interrupt();

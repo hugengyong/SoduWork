@@ -185,17 +185,19 @@ function install({ app, ipcMain, BrowserWindow, session, workDir, resolveSession
     return result;
   }
 
-  async function replyFiles(event, ref, token) {
+  async function replyFiles(event, ref, token, opened) {
     if (!require('../access-control/preferences').isTrusted(event)) throw Error('请在会话中打开文件');
     const request = inputRequest(event, ref);
-    const result = await artifactRuntime.replyFiles(await resolveSession(request.handle), token);
+    if (opened && request.handle !== opened.original) throw Error('会话已变化，请重新打开附件');
+    const handle = opened ? opened.handle : await resolveSession(request.handle);
+    const result = await artifactRuntime.replyFiles(handle, token);
     request.assertActive();
-    return result;
+    return { result, assertActive: request.assertActive };
   }
   ipcMain.handle('pi-session-read-reply-file', async (event, ref, token) => {
     try {
       if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)) {
-        const file = await replyFiles(event, ref, token);
+        const { result: file } = await replyFiles(event, ref, token);
         if (typeof file?.text === 'string') return { ok: true, ...file };
       }
     } catch { /* Never expose archive paths or ownership details. */ }
@@ -209,13 +211,23 @@ function install({ app, ipcMain, BrowserWindow, session, workDir, resolveSession
       const listedManifestRevision = options?.handoff === true && !handle.historyArtifacts && handle.cwd
         ? deliveryContract.handoffManifestRevision(deliveryContract.readManifest(deliveryRoot(handle.cwd, handle.deliveryWorkspace)))
         : undefined;
-      const { got, delivery, items } = await artifactRuntime.viewSnapshotAsync(handle);
-      const links = options?.replyFiles === true ? { replyFiles: await replyFiles(event, ref).catch(() => []) } : {};
+      // The history gallery and reply links share a resolved reader. Overlap
+      // both reads, then recheck the window after the last authorization.
+      const withLinks = options?.replyFiles === true;
+      const reader = withLinks && handle.historyArtifacts;
+      const inventory = artifactRuntime.viewSnapshotAsync(handle);
+      const pendingLinks = reader
+        ? replyFiles(event, ref, undefined, { original, handle }).catch(() => null) : null;
+      const { got, delivery, items } = await inventory;
+      const index = withLinks ? await (pendingLinks || replyFiles(event, ref).catch(() => null)) : null;
+      const links = withLinks ? { replyFiles: index ? index.result : [] } : {};
+      if (reader && reader !== handle.historyArtifacts) throw Error('会话已变化，请重新打开成果');
       if (handle.historyArtifacts) {
         const artifacts = artifactRuntime.decorate(ref, { items }, handle);
         const primary = new Set(delivery.items.map(item => item.artifactId));
         const deliverables = artifacts.filter(item => primary.has(item.artifactId));
         await handle.historyArtifacts.authorize();
+        if (reader) index?.assertActive();
         const missing = options?.handoff === true ? handle.historyArtifacts.missingOutputs?.(items) : undefined;
         return { ok: true, files: [], deliverables, artifacts, ...links, ...(missing?.length ? { missing } : {}), delivery: { ...delivery, items: deliverables }, truncated: false };
       }

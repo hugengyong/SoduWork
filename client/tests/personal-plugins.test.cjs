@@ -96,6 +96,23 @@ test('same version is immutable while a raised version becomes current', () => {
   } finally { f.close(); }
 });
 
+test('chat can read just installed checksums, including inactive and disabled versions, through the catalog worker', async () => {
+  const f = fixture();
+  try {
+    personal.install(f);
+    const first = personal.create(f.app, body).plugin;
+    const next = personal.create(f.app, { ...body, version: '0.2.0' }).plugin;
+    await f.handlers.get('personal-plugin-enable')(null, first.pluginId, false);
+    const list = options => f.handlers.get('personal-plugin-list')(null, options);
+    const options = { includeDisabled: true, versionChecksumsOnly: true };
+    const [all, normal] = await Promise.all([list(options), list({ includeDisabled: true })]);
+    assert.deepEqual(all.items, [{ checksum: next.checksum }, { checksum: first.checksum }]);
+    assert.equal(normal.items.find(item => item.pluginId === first.pluginId).enabled, false);
+    await f.handlers.get('personal-plugin-delete')(null, first.pluginId);
+    assert.deepEqual((await list(options)).items, []);
+  } finally { f.close(); }
+});
+
 test('personal plugin can switch between immutable versions without rewriting history', () => {
   const f = fixture();
   try {

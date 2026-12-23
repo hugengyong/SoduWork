@@ -204,9 +204,10 @@ function create({ app, session, store, trusted = require('../access-control/pref
     const { row } = page;
     if (!visibleDeviceBranch(app, row.id)) return { ok: false, notFound: true };
     if (origins.hasBindings(app) && origins.exists(app, row.id)) return { ok: false, fallback: true };
+    let pendingLabels;
     const [workCards, labels] = await Promise.all([
       cards(app, { ...row, localHistoryMessageCount: page.total }),
-      readLabels(app, row, page).catch(() => ({})),
+      readLabels(app, row, page, pending => { pendingLabels = pending; }).catch(() => ({})),
     ]);
     check(event);
     // Before the transcript index existed a title could be the only SQLite
@@ -258,6 +259,7 @@ function create({ app, session, store, trusted = require('../access-control/pref
       reason: '当前显示本机已保存的部分记录' };
     const ref = workCards.workOnly ? '' : 'device-page-' + randomUUID();
     if (ref) {
+      if (pendingLabels) view.pendingLabels = { result: pendingLabels, sessionId: row.id, revision };
       view.expand = async position => {
         if (!Number.isSafeInteger(position) || position < 0 || position >= view.snapshot().history.totalMessages)
           throw Error('无效的历史位置');
@@ -268,11 +270,13 @@ function create({ app, session, store, trusted = require('../access-control/pref
     }
     else await view.close();
     return { ok: true, ref, sessionId: row.id, title: titles.decorate(app, row).title, snapshot, workCards,
+      ...(view.pendingLabels ? { labelsPending: true } : {}),
       live: row.live === true || activeStates.has(row.state) || activeStates.has(row.status),
       timing: { readMs, totalMs: performance.now() - start, source: page.hit ? 'cache' : recovered?.length ? 'archive' : page.source } };
   }
   async function request(event, id, options) {
-    foreground++;
+    const labelsOnly = options?.readLabels === true && !options.release;
+    if (!labelsOnly) foreground++;
     try {
       check(event);
       if (!options) return await open(event, id);
@@ -280,6 +284,18 @@ function create({ app, session, store, trusted = require('../access-control/pref
       if (!view) return { ok: false, notFound: true };
       if (options.release) {
         views.delete(id); await view.close(); return { ok: true };
+      }
+      if (labelsOnly) {
+        if (!view.pendingLabels) return { ok: false };
+        const { result, sessionId, revision } = view.pendingLabels;
+        const labels = await result;
+        check(event);
+        if (views.get(id) !== view) return { ok: false };
+        const current = await store.localHistoryWindow(sessionId, { ifRevision: revision });
+        check(event);
+        if (views.get(id) !== view || !current?.unchanged || !visibleDeviceBranch(app, sessionId) ||
+            origins.hasBindings(app) && origins.exists(app, sessionId)) return { ok: false };
+        return { ok: true, labels };
       }
       if (options.expandMessage !== undefined) {
         const message = await view.expand(options.expandMessage);
@@ -292,7 +308,7 @@ function create({ app, session, store, trusted = require('../access-control/pref
       return { ok: true, snapshot: { ...(result || view.snapshot()), devicePage: true } };
     } catch {
       return { ok: false, reason: '暂时无法读取本机会话，请重新打开' };
-    } finally { if (!--foreground && pending.length) setImmediate(warm); }
+    } finally { if (!labelsOnly && !--foreground && pending.length) setImmediate(warm); }
   }
   return { list, request, prefetch };
 }

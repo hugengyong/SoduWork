@@ -956,6 +956,78 @@ async function previewInput(session, ref, rawTarget, cacheAccess) {
   return promise;
 }
 
+// Read only the listed byte count, even if a producer appends to its file.
+// Keep the descriptor checks on both sides of the asynchronous read.
+async function readImageBytes(session, found) {
+  const { sessionId, deliveryOwner, cwd, deliveryWorkspace, artifactHistory, historyArtifacts } = session;
+  const reader = found.historyArtifacts;
+  const changed = () => Error('成果文件已改变或无法读取');
+  const fd = await fs.promises.open(found.path, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  let data, after;
+  try {
+    const stat = await fd.stat({ bigint: true });
+    if (!stat.isFile() || Number(stat.size) !== found.stat.size || Number(stat.ino) !== found.stat.ino ||
+        Number(stat.dev) !== found.stat.dev || reader && !reader.verify(found.path, stat)) throw changed();
+    data = Buffer.alloc(found.stat.size);
+    let size = 0;
+    while (size < data.length) {
+      const { bytesRead } = await fd.read(data, size, data.length - size, size);
+      if (!bytesRead) throw changed();
+      size += bytesRead;
+    }
+    after = await fd.stat({ bigint: true });
+    if (!versions.same(versions.stamp(stat), versions.stamp(after))) throw changed();
+  } finally { await fd.close(); }
+  if (session.sessionId !== sessionId || session.deliveryOwner !== deliveryOwner || session.cwd !== cwd ||
+      session.deliveryWorkspace !== deliveryWorkspace || session.artifactHistory !== artifactHistory ||
+      session.historyArtifacts !== historyArtifacts)
+    throw Object.assign(Error('会话成果来源已变化，请刷新后重试'), { code: 'ARTIFACT_SOURCE_CHANGED' });
+  if (reader ? !reader.verify(found.path, after) :
+      !versions.same(versions.stamp(after), versions.stamp(fs.statSync(found.path, { bigint: true })))) throw changed();
+  return data;
+}
+
+// Cache only the conversion, never a read grant. A hit still requires the
+// session's authorized file bytes. At most 24 * 512 KiB of encoded payload.
+const thumbnails = new Map();
+function inlineThumbnail(session, ref, target, bytes, mimeType, nativeImage) {
+  // Chromium preserves animation. NativeImage would flatten it to one frame.
+  if (mimeType !== 'image/png' && mimeType !== 'image/jpeg') return;
+  if (mimeType === 'image/png' && screenshotEvidence.raster(bytes, '.png') &&
+      (bytes.readUInt32BE(16) <= 720 && bytes.readUInt32BE(20) <= 560 || bytes.includes('acTL'))) return;
+  const key = JSON.stringify([session.deliveryOwner, session.sessionId || ref, target,
+    crypto.createHash('sha256').update(bytes).digest('hex')]);
+  const cached = thumbnails.get(key);
+  if (cached) {
+    thumbnails.delete(key);
+    thumbnails.set(key, cached);
+    return cached;
+  }
+  const image = nativeImage.createFromBuffer(bytes);
+  if (image.isEmpty()) return;
+  const { width, height } = image.getSize();
+  if (width * height > 40000000) return { ok: false, reason: '图片像素过大，请在原生应用中打开' };
+  // Twice the inline frame size. The workbench requests the original separately.
+  const scale = Math.min(720 / width, 560 / height);
+  if (scale >= 1) return;
+  const thumb = image.resize({ width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)), quality: 'good' });
+  // PNG encoding dominates preview time on busy screenshots. Preserve alpha
+  // whenever the resized bitmap contains transparent or translucent pixels.
+  const pixels = mimeType === 'image/png' && thumb.toBitmap();
+  let opaque = true;
+  if (pixels) {
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] !== 255) { opaque = false; break; }
+  }
+  const result = { ok: true, mimeType: opaque ? 'image/jpeg' : 'image/png',
+    data: (opaque ? thumb.toJPEG(90) : thumb.toPNG()).toString('base64') };
+  if (result.data.length <= 512 * 1024) {
+    thumbnails.set(key, result);
+    if (thumbnails.size > 24) thumbnails.delete(thumbnails.keys().next().value);
+  }
+  return result;
+}
+
 async function action(session, ref, artifactId, rawAction, deps) {
   const actionName = String(rawAction || '');
   const history = session?.historyArtifacts;
@@ -1061,22 +1133,7 @@ async function action(session, ref, artifactId, rawAction, deps) {
     if (!/^image\/(?:png|jpeg|gif|webp|x-icon|svg\+xml)$/.test(mimeType || ''))
       return { ok: false, reason: '这份成果不是支持内嵌预览的图片' };
     if (found.stat.size > 20 * 1024 * 1024) return { ok: false, reason: '图片超过 20 MB，请在原生应用中打开' };
-    let data;
-    if (found.historyArtifacts) {
-      const fd = openVerified(found);
-      try {
-        data = Buffer.alloc(found.stat.size);
-        let size = 0;
-        while (size < data.length) {
-          const read = fs.readSync(fd, data, size, data.length - size, size);
-          if (!read) break;
-          size += read;
-        }
-        if (size !== data.length || !found.historyArtifacts.verify(found.path, fs.fstatSync(fd, { bigint: true })))
-          throw Error('成果文件已改变或无法读取');
-      } finally { fs.closeSync(fd); }
-    } else data = fs.readFileSync(found.path);
-    if (data.length > 20 * 1024 * 1024) return { ok: false, reason: '图片超过 20 MB' };
+    const data = await readImageBytes(session, found);
     if (svgSource) {
       if (found.historyArtifacts) await found.historyArtifacts.authorize();
       return { ok: true, name: path.basename(found.path), mimeType, size: data.length, data: data.toString('base64') };
@@ -1090,14 +1147,8 @@ async function action(session, ref, artifactId, rawAction, deps) {
       return { ok: true, path: found.path, ...png };
     }
     if (actionName === 'image' && deps.nativeImage) {
-      const image = deps.nativeImage.createFromBuffer(data);
-      if (!image.isEmpty()) {
-        const dims = image.getSize();
-        if (dims.width * dims.height > 40000000) return { ok: false, reason: '图片像素过大，请在原生应用中打开' };
-        const thumb = dims.width > 960 || dims.height > 640
-          ? image.resize({ width: Math.max(1, Math.round(dims.width * Math.min(960 / dims.width, 640 / dims.height))), quality: 'good' }) : image;
-        return { ok: true, path: found.path, mimeType: 'image/png', data: thumb.toPNG().toString('base64') };
-      }
+      const thumb = inlineThumbnail(session, ref, found.path, data, mimeType, deps.nativeImage);
+      if (thumb) return thumb.ok ? { path: found.path, ...thumb } : thumb;
     }
     return { ok: true, path: found.path, mimeType, data: data.toString('base64') };
   }
@@ -1123,6 +1174,7 @@ function previewLocation(ref, rawUrl) {
 }
 
 function closeAll() {
+  thumbnails.clear();
   [...RECORDS.values()].forEach(stopRecord);
   PENDING.clear();
 }

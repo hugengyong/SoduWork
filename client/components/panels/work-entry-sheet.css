@@ -142,8 +142,8 @@ html[data-window-titlebar="overlay"] .pui-layer.wes-plugin-surface{
 .wes-layer.is-complete.is-inline .cp-done-title{grid-column:1;grid-row:1;font-size:var(--ui-font-17, 17px);font-weight:600;line-height:1.5}
 .wes-layer.is-complete.is-inline .cp-receipt-meta{grid-column:1 / -1;margin:0;gap:8px 24px}
 .wes-layer.is-complete.is-inline .cp-ok .cp-acts{grid-column:1 / -1;justify-content:flex-end;margin:0;padding:12px 0 0;border-top:1px solid var(--line);background:transparent}
-.wes-layer.is-complete.is-inline .cp-ok #cpOpen{padding:7px 14px;border-radius:8px;font-size:var(--ui-font-13, 13px);white-space:nowrap;background:var(--bg-0);color:var(--ink-2);border:1px solid var(--line);box-shadow:none}
-.wes-layer.is-complete.is-inline .cp-ok #cpOpen:hover{background:var(--bg-2);border-color:var(--ink-4)}
+.wes-layer.is-complete.is-inline .cp-ok :is(#cpOpen,[data-cp-history-open]){padding:7px 14px;border-radius:8px;font-size:var(--ui-font-13, 13px);white-space:nowrap;background:var(--bg-0);color:var(--ink-2);border:1px solid var(--line);box-shadow:none}
+.wes-layer.is-complete.is-inline .cp-ok :is(#cpOpen,[data-cp-history-open]):hover{background:var(--bg-2);border-color:var(--ink-4)}
 .wes-layer.is-complete.is-inline .cp-ok .cp-warn{grid-column:1 / -1;margin:0}
 /* Show creation results at the native top level above drawers and previews. */
 .wes-result-dialog{

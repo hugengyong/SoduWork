@@ -80,7 +80,7 @@ function run(request) {
     try {
       const checked = draft.kind === 'skill' ? { ok: true } : require('./personal-plugins').preflight(draft.body);
       const failures = (checked.checks || []).filter(row => row.ok === false);
-      return checked.ok && !failures.length ? { ok: true } :
+      return checked.ok && !failures.length ? { ok: true, ...(checked.checksum ? { checksum: checked.checksum } : {}) } :
         { ok: false, reason: failures.map(row => row.label || row.key).join('; ') };
     } catch (error) { return { ok: false, reason: error.message }; }
   }

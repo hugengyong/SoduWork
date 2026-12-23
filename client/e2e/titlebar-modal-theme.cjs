@@ -154,8 +154,8 @@ async function verifyFlowLaunch() {
     await js("document.querySelector('[data-rail-view=skills]').click()");
     await until(() => js("document.documentElement.dataset.workspaceView === 'skills'"), 'open plugins');
     assert.equal(await js("!!document.querySelector('.skin-flow-guide')"), false, 'no guide over plugins');
-    assert.equal(await js("document.documentElement.hasAttribute('data-flow-visible')"), true);
-    assert.equal(await js("JSON.parse(localStorage.getItem('soduwork_work_cfg_v5')).visualStyle"), 'flow');
+    assert.equal(await js("document.documentElement.hasAttribute('data-flow-visible')"), false);
+    assert.equal(await js("JSON.parse(localStorage.getItem('soduwork_work_cfg_v5')).visualStyle"), 'minimal');
   };
   const marker = "localStorage.getItem('soduwork.skin-flow.v2:' + JSON.stringify(['fixture', 'launch']))";
   async function launch(previewFlow, limited, setup = '') {
@@ -198,7 +198,7 @@ async function verifyFlowLaunch() {
   await until(() => js(guide), 'forced preview after normal first look', 300);
   assert.equal(await js("document.documentElement.hasAttribute('data-flow-running')"), true);
   await openPlugins();
-  assert.equal(await js('document.documentElement.dataset.flowSkin'), 'bear-vivid');
+  assert.equal(await js('document.documentElement.dataset.flowSkin'), undefined);
   await js("document.querySelector('[data-rail-view=create]').click()");
   await delay(1200);
   assert.equal(await js("!!document.querySelector('.skin-flow-guide')"), false, 'no replay on return');
@@ -215,26 +215,26 @@ async function verifyFlowLaunch() {
   assert.equal(await js("!!document.querySelector('.skin-flow-guide')"), false);
   await launch(false, false, reset + `
     localStorage.setItem('soduwork.skin-flow.v1:' + JSON.stringify(['fixture','launch']), '1');
-    cfg._lastSkinId='jade-orb'; cfg.visualStyle='minimal'; cfg.titlebarMotion=false;`);
+    cfg._lastSkinId='jade-orb'; cfg.visualStyle='minimal'; cfg.titlebarMotion=false; saveCfg();`);
   await until(() => js(guide), 'existing skin gets its own guide after upgrade', 300);
   assert.equal(await js('document.documentElement.dataset.flowSkin'), 'jade-orb');
-  assert.equal(await js("document.documentElement.hasAttribute('data-flow-running')"), false);
-  assert.equal(await js('cfg.visualStyle'), 'flow');
+  assert.equal(await js("document.documentElement.hasAttribute('data-flow-running')"), true);
+  assert.equal(await js('cfg.visualStyle'), 'minimal');
   await launch(false, false);
   await delay(1500);
   assert.equal(await js("!!document.querySelector('.skin-flow-guide')"), false);
-  assert.equal(await js('document.documentElement.dataset.flowSkin'), 'jade-orb');
+  assert.equal(await js('document.documentElement.dataset.flowSkin'), undefined);
   assert.equal(await js('cfg.titlebarMotion'), false);
   await launch(false, false, reset + "cfg._lastSkinId='removed-skin';");
   await until(() => js(guide), 'unavailable skin gets default guide', 300);
   assert.equal(await js('document.documentElement.dataset.flowSkin'), 'soduwork-logo');
   await js("document.querySelector('.skin-flow-guide button[aria-label]').click()");
   await until(() => js("document.documentElement.dataset.workspaceView === 'skin'"), 'appearance retains flow');
-  assert.equal(await js('cfg.visualStyle'), 'flow');
-  await js("document.getElementById('titlebarMotion').click()");
+  assert.equal(await js('cfg.visualStyle'), 'minimal');
+  await js("const motion=document.getElementById('titlebarMotion'); motion.checked=true; motion.dispatchEvent(new Event('change',{bubbles:true}))");
   assert.equal(await js('cfg.titlebarMotion'), true, 're-enable motion for the animation checks');
   await tools.sendCommand('Emulation.setEmulatedMedia', { features: [] });
-  report.cases.push('Navigation to plugins keeps the current glow before and after the prompt. Focus changes leave the prompt open.');
+  report.cases.push('Navigation to plugins closes the prompt and restores Minimal. Focus changes leave the prompt open.');
   report.cases.push('Source preview is independent of first use, limited graphics display static art, and the guide follows the restored skin or falls back to SoduWork.');
 }
 
@@ -318,10 +318,10 @@ async function verifySkinPicker() {
     'soduwork-logo':'#ffffff',
     'bear-vivid':'#e1edfd', 'box-biz':'#fef4f7', 'diamond-ice':'#deeefd',
     'bear-ruby':'#fbe9e4',
-    'jade-orb':'#e4f2ea', 'soduwork-signature':'#e3edfd'
+    'jade-orb':'#e4f2ea', 'soduwork-signature':'#dfebfd'
   };
   const minimalColors = {
-    ...flowColors, 'bear-vivid':'#daf1fd', 'diamond-ice':'#eee8fc', 'soduwork-signature':'#edf9f8'
+    ...flowColors, 'bear-vivid':'#daf1fd', 'diamond-ice':'#eee8fc', 'soduwork-signature':'#edf4fe'
   };
   assert.deepEqual(skins.map(s => s.id).sort(), Object.keys(flowColors).sort());
   function selectSkin(id) {

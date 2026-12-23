@@ -77,6 +77,20 @@ test('repeated opens retain one pending list request and the loaded picker',asyn
   assert.equal(request.loading,false);assert.equal(request.tasks[0].id,'a');
 });
 
+test('the add action toggles an already open picker instead of reopening it',async()=>{
+  let reads=0, closes=0;
+  const {ctx,controller}=harness([{id:'a',status:'todo'}],{getTasksSnapshot:async()=>{ reads++; return {online:true,items:[{id:'a',status:'todo'}]}; }});
+  await controller._openTaskPicker({onClose:()=>{closes++;}});
+  assert.equal(ctx._collabPicker.open,true);
+  await controller._collabAction('add-task');
+  assert.equal(ctx._collabPicker.open,false);
+  assert.equal(reads,1);
+  assert.equal(closes,1);
+  await controller._collabAction('add-task');
+  assert.equal(ctx._collabPicker.open,true);
+  assert.equal(reads,2);
+});
+
 test('late list results cannot reopen a closed picker or replace a newer request',async()=>{
   for(const reopen of [false,true]){
     const requests=[];let renders=0;

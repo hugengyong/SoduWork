@@ -231,6 +231,20 @@
     const subject = path || pick(args, ['pattern', 'query', 'dir']) || item.name || '';
     return compact((labels[kind] || '\u6267\u884c') + (subject ? ' ' + baseName(subject) : ''), 44);
   }
+  const BATCH_INTENTS = Object.freeze({
+    write: { running: '正在写入文件', done: '已写入文件' },
+    edit: { running: '正在修改文件', done: '已修改文件' },
+    read: { running: '正在读取内容', done: '已读取内容' },
+    delete: { running: '正在删除文件', done: '已删除文件' },
+    search: { running: '正在搜索内容', done: '已完成搜索' },
+    list: { running: '正在查看目录', done: '已查看目录' },
+  });
+  function batchSubject(tool) {
+    const args = (tool && tool.args && typeof tool.args === 'object') ? tool.args : {};
+    const path = filePath(args);
+    if (path) return baseName(path);
+    return compact(pick(args, ['pattern', 'query', 'dir']), 28);
+  }
   function unexecuted(item) {
     return item?.state === 'cancelled' && ['access-change', 'output-limit', 'model-error'].includes(item.cancelReason) && item.isError === false;
   }
@@ -251,6 +265,10 @@
     const current = running[running.length - 1] || items[items.length - 1] || null;
     const state = running.length ? 'running' : errors.length ? 'error' : cancelled.length === items.length && items.length ? 'cancelled' : 'done';
     const commandsOnly = items.length > 0 && items.every(item => isCommandTool(item) && render(item)?.commandOnly);
+    const kinds = new Set(items.map(toolKind));
+    const intent = kinds.size === 1 ? BATCH_INTENTS[[...kinds][0]] : null;
+    const subjects = [...new Set(items.map(batchSubject).filter(Boolean))];
+    const subjectDetail = subjects.length > 3 ? subjects.slice(0, 2).join('、') + '、等' : subjects.join('、');
     return {
       total: items.length,
       complete,
@@ -258,14 +276,15 @@
       state,
       commandsOnly,
       title: running.length
-        ? (commandsOnly ? '正在运行命令' : '正在执行操作')
+        ? (commandsOnly ? '正在运行命令' : intent ? intent.running : '正在执行操作')
         : errors.length
           ? (commandsOnly ? '命令执行有异常' : '执行有异常')
           : cancelled.length === items.length && items.length
             ? (reasons.size === 1 ? cancellationTitle(cancelled[0]) : '操作未执行')
-          : (commandsOnly ? '运行了命令' : '完成了操作'),
+          : (commandsOnly ? '运行了命令' : intent ? intent.done : '完成了操作'),
       detail: running.length ? conciseTool(current)
-        : (errors.length ? errors.length + ' 项异常' : cancelled.length && cancelled.length < items.length ? '部分操作未执行' : ''),
+        : (errors.length ? errors.length + ' 项异常' : cancelled.length && cancelled.length < items.length ? '部分操作未执行' :
+          !commandsOnly && subjectDetail ? subjectDetail : ''),
     };
   }
   function batchHtml(input, key, open, itemHtml) {

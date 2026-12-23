@@ -296,6 +296,17 @@
       <button id="firstRunEdit" class="sw-btn" type="button">编辑偏好</button>
     </div>
   </section>
+  <section class="set-group display-settings">
+    <h2 class="k">显示设置</h2>
+    <div class="pref-row display-setting-row">
+      <div><b id="scaleTitle">桌面组件大小</b><small>调整悬浮球和桌面快捷栏的大小。</small></div>
+      <div class="seg" id="scaleSeg" role="group" aria-labelledby="scaleTitle"><button data-scale="small">小</button><button class="active" data-scale="medium">中</button><button data-scale="large">大</button></div>
+    </div>
+    <div class="pref-row display-setting-row">
+      <div><b id="fontTitle">字体大小</b><small>窗口大小保持不变。</small></div>
+      <div class="seg" id="fontSeg" role="group" aria-labelledby="fontTitle"><button data-font="small">小</button><button class="active" data-font="medium">中</button><button data-font="large">大</button></div>
+    </div>
+  </section>
   <section class="set-group desktop-entries">
     <h2 class="k">桌面入口</h2>
     <label class="pref-row pref-switch"><input type="checkbox" role="switch" id="dockVisibleChk">屏幕右侧快捷栏</label>
@@ -471,25 +482,21 @@
   <div class="sm-body" id="skinBody">
     <div class="appearance-top">
       <div id="skinPreview"></div>
-      <div class="display-prefs">
-        <strong class="display-heading">显示设置</strong>
-        <div class="display-pref"><div class="k" id="scaleTitle">桌面组件大小</div><div class="seg" id="scaleSeg" role="group" aria-labelledby="scaleTitle"><button data-scale="small">小</button><button class="active" data-scale="medium">中</button><button data-scale="large">大</button></div><div class="set-note">调整悬浮球和桌面快捷栏的大小。</div></div>
-        <div class="display-pref"><div class="k" id="fontTitle">字体大小</div><div class="seg" id="fontSeg" role="group" aria-labelledby="fontTitle"><button data-font="small">小</button><button class="active" data-font="medium">中</button><button data-font="large">大</button></div><div class="set-note">窗口大小保持不变。</div></div>
-        <div class="display-pref display-style">
-          <div class="k" id="visualStyleTitle">视觉风格</div>
-          <div class="seg" id="visualStyleSeg" role="group" aria-labelledby="visualStyleTitle">
-            <button type="button" class="sw-btn" data-style="minimal">极简</button>
-            <button type="button" class="sw-btn" data-style="flow">流光</button>
-          </div>
-        </div>
-        <label class="display-pref pref-switch">
-          <span class="k">流动动画</span>
-          <input type="checkbox" role="switch" id="titlebarMotion" checked>
-          <span class="motion-sample" aria-hidden="true"></span>
-        </label>
-      </div>
     </div>
     <div id="skinCatalog"></div>
+    <div id="skinAppearanceControls" class="skin-display-controls" hidden>
+      <div class="skin-display-control">
+        <span class="skin-display-label" id="visualStyleTitle">视觉风格</span>
+        <div class="seg" id="visualStyleSeg" role="group" aria-labelledby="visualStyleTitle">
+          <button type="button" class="sw-btn" data-style="minimal">极简</button>
+          <button type="button" class="sw-btn" data-style="flow">流光</button>
+        </div>
+      </div>
+      <label class="skin-display-control skin-display-motion pref-switch">
+        <span class="skin-display-label">流动动画</span>
+        <input type="checkbox" role="switch" id="titlebarMotion" checked>
+      </label>
+    </div>
   </div>
 </div>
 <div class="team-panel" id="teamPanel">

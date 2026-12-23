@@ -42,7 +42,8 @@ if (typeof electron === 'string') {
       offscreen: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
     } });
     await win.loadFile(html);
-    for (const file of ['theme/variables.css', 'components/panels/panels-chat.css', 'components/panels/chat-media.css']) {
+    for (const file of ['theme/variables.css', 'theme/box-theme.css', 'theme/buttons.css',
+      'components/panels/panels-chat.css', 'components/panels/chat-media.css']) {
       await run(`new Promise((resolve, reject) => { const link = document.createElement('link'); link.rel = 'stylesheet';
         link.href = ${JSON.stringify(pathToFileURL(path.join(client, file)).href)};
         link.onload = resolve; link.onerror = () => reject(Error('Stylesheet failed')); document.head.append(link); })`);
@@ -335,19 +336,92 @@ if (typeof electron === 'string') {
     `);
     assert.deepEqual(await run(`[...list.querySelectorAll('.nmd [data-output-image]')].map(n => n.dataset.outputImage)`), ['s0', 's1']);
     await until('list.querySelectorAll(".nmd img").length === 2 && [...list.querySelectorAll(".nmd img")].every(n => n.naturalWidth === 48)');
-    assert.deepEqual(await run('historyReads'), [['history', 's0', 'image-full'], ['history', 's1', 'image-full']]);
+    assert.deepEqual(await run('historyReads'), [['history', 's0', 'image'], ['history', 's1', 'image']]);
     assert.equal(await run('list.querySelector(".ndelivery [data-open-app]").dataset.openApp'), 'final');
     assert.deepEqual(await run(`[...list.querySelectorAll(':scope > .ndelivery [data-open-app]')].map(n => n.dataset.openApp)`), ['unmentioned']);
     assert.equal(await run('list.querySelectorAll("[data-delivery-retry],[data-delivery-reveal],[data-delivery-archive]").length'), 0);
     assert.deepEqual(await run(`[...list.querySelectorAll('.nmd [role="status"]')].map(n => n.textContent).filter(Boolean)`),
       ['当前会话的成果索引中未找到此媒体 · shots/lost.png', '当前会话的成果索引中未找到此媒体 · old/ko.png']);
     await run(`paintHistory([], ['shots/lost.png'], true); void 0;`);
-    assert.equal(await run('list.querySelector(".nmd [role=status]").textContent'), '正在读取图片… · shots/lost.png');
+    assert.equal(await run('list.querySelector(".nmd [role=status]").textContent'), '');
+    assert.equal(await run('list.querySelector(".nmd [role=status]").getAttribute("aria-label")'), '正在读取图片…');
     const loadingMedia = await run('list.querySelector("[data-chat-media]").dataset.chatMedia');
     await run(`paintHistory([], ['shots/lost.png']); void 0;`);
     assert.notEqual(await run('list.querySelector("[data-chat-media]").dataset.chatMedia'), loadingMedia);
     assert.equal(await run('list.querySelector(".nmd [role=status]").textContent'), '当前会话的成果索引中未找到此媒体 · shots/lost.png');
     assert.equal(await run('list.querySelectorAll("button,img,a").length'), 0);
+    await run(`
+      list.style.width = '720px';
+      window.shots = ['tour','follow','agv','free'].map((label, i) => ({
+        artifactId: 'shot' + i, relative: '.soduwork/evidence/factory-' + label + '.png',
+        name: label + '.png', primary: false, processEvidence: true
+      }));
+      window.urls = shots.map(shot => shot.relative);
+      window.boxes = () => [...list.querySelectorAll('.noutput-gallery .nmedia-frame')].map(node => {
+        const {x,y,width,height} = node.getBoundingClientRect(); return [x,y,width,height];
+      });
+      paintHistory([], urls, true);
+      void 0;
+    `);
+    const waiting = await run('boxes()');
+    assert.equal(waiting.length, 4);
+    assert(waiting.every(([,y,w,h]) => y === waiting[0][1] && w === 160 && h === 160), JSON.stringify(waiting));
+    assert.equal(await run('list.textContent.includes(".soduwork") || !!list.querySelector("img, [data-output-image]")'), false);
+    await run(`list.style.width = '320px'; void 0;`);
+    const narrow = await run('boxes()');
+    assert(narrow[0][1] === narrow[1][1] && narrow[1][1] < narrow[2][1] && narrow[2][1] === narrow[3][1], JSON.stringify(narrow));
+    assert.equal(await run('list.scrollWidth > list.clientWidth'), false);
+    await run(`list.style.width = '720px';
+      window.switchSkin = theme => {
+        const doc = document.documentElement;
+        doc.dataset.theme = theme; doc.dataset.skin = 'box'; doc.dataset.character = 'box';
+        document.body.style.background = 'var(--bg-0)';
+      };
+      switchSkin('vivid'); void 0;`);
+    const capture = async name => {
+      await delay(100);
+      const png = await win.webContents.capturePage({ x: 0, y: 0, width: 710, height: 266 });
+      fs.writeFileSync(path.join(output, name + '.png'), png.toPNG());
+    };
+    await capture('gallery-index');
+    await run(`window.pendingShots = {};
+      paintHistory(shots, urls);
+      ChatOutputLinks.hydrateImages(list, shots, { ref: 'history', api: {
+        artifactAction: (ref, id, mode) => new Promise(resolve => pendingShots[id] = { resolve, mode })
+      }});
+      void 0;`);
+    await until('Object.keys(pendingShots).length === 4');
+    assert.deepEqual(await run('boxes()'), waiting);
+    assert.equal(await run('Object.values(pendingShots).every(p => p.mode === "image")'), true);
+    await run(`pendingShots.shot2.resolve({ok:true, mimeType:'image/png', data:${JSON.stringify(png(280,180))}});
+      pendingShots.shot1.resolve({ok:false}); void 0;`);
+    await until('list.querySelectorAll("[data-media-state=ready]").length === 1 && list.querySelectorAll("[data-media-state=error]").length === 1');
+    assert.deepEqual(await run('boxes()'), waiting);
+    const debuggerClient = win.webContents.debugger;
+    debuggerClient.attach();
+    await debuggerClient.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await run('list.querySelector("[data-output-image=shot1]").focus(); void 0;');
+    for (const type of ['keyDown', 'keyUp'])
+      await debuggerClient.sendCommand('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await until('document.activeElement.matches(".nmedia-retry:focus-visible")');
+    const skins = await run(`['minimal','warm','ruby','azure','jade','signature','vivid','minimal'].map(theme => {
+      switchSkin(theme);
+      const frame = list.querySelector('[data-media-state=loading] .nmedia-frame');
+      const retry = list.querySelector('.nmedia-retry:not([hidden])');
+      return [getComputedStyle(frame).background, getComputedStyle(frame,'::before').maskImage,
+        retry === document.activeElement, getComputedStyle(retry).outlineStyle];
+    })`);
+    assert.equal(skins.at(-1)[0], skins[0][0]);
+    assert.notEqual(skins[0][0], skins[6][0]);
+    assert(skins.every(([,mask,focused,outline]) => mask !== 'none' && focused && outline !== 'none'), JSON.stringify(skins));
+    await capture('gallery-partial');
+    await run('delete pendingShots.shot1');
+    await enter();
+    await until('!!pendingShots.shot1 && list.querySelectorAll("[data-media-state=loading]").length === 3');
+    await run(`Object.values(pendingShots).forEach(p => p.resolve({ok:true, mimeType:'image/png', data:${JSON.stringify(png(90,50))}})); void 0;`);
+    await until('list.querySelectorAll("[data-media-state=ready]").length === 4');
+    assert.deepEqual(await run('boxes()'), waiting);
+    report.cases.push({ gallery: 'index, individual loads, retry and decoded images retain the same bounds; two columns in a narrow pane' });
     await run(`paintHistory(historyFiles, ['index.html', 'absent/index.html']); void 0;`);
     assert.equal(await run('list.querySelectorAll(".noutput-gallery [data-open-app]").length'), 0, 'a live same-name page cannot stand in for historical bytes');
     await run(`paintHistory([{ ...historyFiles[0], versionId: 'frozen', turnId: 'source', userMessageIndex: 0 }],
@@ -602,9 +676,6 @@ if (typeof electron === 'string') {
     }; void 0;`);
     const exact = await run('keyboardBundle("export")');
     await until('typeof finishInspection === "function"');
-    const debuggerClient = win.webContents.debugger;
-    debuggerClient.attach();
-    await debuggerClient.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
     async function enter() {
       const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
       await debuggerClient.sendCommand('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text: '\r' });

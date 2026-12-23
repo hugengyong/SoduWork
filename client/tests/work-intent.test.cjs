@@ -433,7 +433,7 @@ test('最近会话与最近任务在窄窗口中保持固定行高', () => {
     path.join(__dirname, '../components/workspace/workspace-shell.js'), 'utf8');
   const shellCss = fs.readFileSync(
     path.join(__dirname, '../components/workspace/workspace-shell.css'), 'utf8');
-  assert.match(shell, />最近聊天<\/span>/);
+  assert.match(shell, />最近任务<\/span>/);
   assert.match(shell, /id="wsRecentToggle"[^>]*aria-expanded="false"[^>]*aria-controls="wsRecent"/);
   assert.doesNotMatch(shell, />最近会话<\/div>/);
   assert.match(shellCss, /\.ws-section-label\{[^}]*font-weight:400/);

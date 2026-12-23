@@ -111,12 +111,14 @@ async function load(root, relative, receipts, skillRuntimeEntry, profile, mediaO
   }
   const skills = require('../pi-session/skill-package-candidate');
   const skill = skills.fromLegacy(body, { skillRuntimeEntry }, archive ? manifest.bytes : undefined);
+  let checksum;
   if (!skill) {
     const preview = require('../personal-plugins').preflight(body);
     const failed = preview.checks?.find(row => row.ok === false);
     if (!preview.ok || failed) throw Error(failed?.label || '插件静态检查未通过');
+    checksum = preview.checksum;
   }
-  return { body, looseResources, ...(skill ? skills.result(skill) : {}), editBaseline, dependencies: [...dependencies],
+  return { body, looseResources, ...(skill ? skills.result(skill) : { checksum }), editBaseline, dependencies: [...dependencies],
     revision: drafts.revisionOf(signatures), digest: manifest.revision, skillName: skill?.name };
 }
 
@@ -140,7 +142,8 @@ async function inspect(root, files, receipts, skillRuntimeEntry, mediaOrigins) {
       pluginVersion: loaded?.body.version || '', pluginRevision: revision, pluginManifestDigest: loaded?.digest,
       dependencies, looseResources: loaded?.looseResources, pluginDeliveryPaths: (loaded?.body.resources || []).map(row => path.join(path.dirname(relative), row.path)),
       pluginRevisionAt: Math.round(revisionAt), pluginValidation: { state: diagnostic ? 'invalid' : 'ready',
-        revision, relative, attempt: 0, ...(diagnostic ? { diagnostic } : {}) } });
+        revision, relative, attempt: 0, ...(loaded?.checksum ? { checksum: loaded.checksum } : {}),
+        ...(diagnostic ? { diagnostic } : {}) } });
   }
   return cards;
 }
