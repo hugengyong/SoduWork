@@ -175,12 +175,12 @@ async def client_catalog(session: AsyncSession, org_id: str | None,
     allowed_versions = await plugin_audience.allowed_version_ids(
         session, {row.id for row in candidate_versions}, user_id)
     latest_by_plugin = {}
-    for version in sorted(candidate_versions, key=_version_key,
-                          reverse=True):
+    candidate_versions.sort(key=_version_key, reverse=True)
+    for version in candidate_versions:
         if (version.plugin_id not in latest_by_plugin
                 and plugin_audience.visible(version, allowed_versions)):
             latest_by_plugin[version.plugin_id] = version
-    for version in sorted(candidate_versions, key=_version_key, reverse=True):
+    for version in candidate_versions:
         if (version.plugin_id not in latest_by_plugin
                 and access.get(version.plugin_id, {}).get("canEdit")):
             latest_by_plugin[version.plugin_id] = version
@@ -346,24 +346,32 @@ async def client_catalog(session: AsyncSession, org_id: str | None,
                 else item["marketPolicy"]["installation"]),
         } for item in rows
     }
-    await plugin_installations.ensure_defaults(
-        session, user_id, current_versions, provision_policies,
-        setup_by_plugin)
-    installation_states = await plugin_installations.catalog_states(
-        session, user_id, current_versions)
     installation_rows = await plugin_installations.by_plugin(
         session, user_id, current_versions)
+    if user_id and any(pid not in installation_rows and
+                       policy["installation"] == plugin_marketplace.INSTALLED_BY_DEFAULT
+                       for pid, policy in provision_policies.items()):
+        await plugin_installations.ensure_defaults(
+            session, user_id, current_versions, provision_policies,
+            setup_by_plugin, existing=installation_rows)
+        # Another window can win provisioning even when we created zero rows.
+        installation_rows = await plugin_installations.by_plugin(
+            session, user_id, current_versions)
     accepted_version_ids = {
         row.version_id for row in installation_rows.values() if row.version_id
     }
-    accepted_versions = {
-        version.id: version
-        for version in (await session.execute(select(am.PluginVersion).where(
-            am.PluginVersion.id.in_(accepted_version_ids or {"__none__"})
-        ))).scalars().all()
-    }
-    accepted_allowed = await plugin_audience.allowed_version_ids(
-        session, accepted_versions.keys(), user_id)
+    # Reuse this request's approved versions and audience decisions. Older or
+    # revoked installations outside the candidate set still need a full lookup.
+    accepted_versions = {key: versions[key] for key in accepted_version_ids if key in versions}
+    missing_ids = accepted_version_ids - versions.keys()
+    accepted_allowed = allowed_versions
+    if missing_ids:
+        extra = await session.scalars(select(am.PluginVersion).where(am.PluginVersion.id.in_(missing_ids)))
+        accepted_versions.update((version.id, version) for version in extra)
+        accepted_allowed = await plugin_audience.allowed_version_ids(
+            session, accepted_versions.keys(), user_id)
+    installation_states = plugin_installations.display_states(
+        current_versions, installation_rows, {key: row.version for key, row in accepted_versions.items()})
     accepted_mcp = sorted({str(name) for version in accepted_versions.values()
                            for name in dict(version.capability_report or {}).get("mcpServers") or []})
     accepted_available = set((await mcp_servers.readiness(
@@ -456,11 +464,12 @@ async def client_catalog(session: AsyncSession, org_id: str | None,
         not bool(item["marketPolicy"].get("featured")),
         int(item["marketPolicy"].get("sort") or 0),
         not item["organizationWide"], item["name"].lower()))
-    submissions = []
+    submissions, own_versions = [], []
     if actor_id:
         own_versions = list((await session.execute(select(am.PluginVersion).where(
             am.PluginVersion.created_by == actor_id
         ).order_by(am.PluginVersion.created_at.desc()))).scalars().all())
+    if own_versions:
         own_versions.sort(key=_submitted_version_key, reverse=True)
         bound_version_ids = set((await session.execute(select(
             am.PluginBinding.version_id

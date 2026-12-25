@@ -418,8 +418,12 @@ function _renderMorePlugins() {
     const host = _composeRecHost(p);
     if (!host) return;
     try {
-      const [recs, catalog] = await Promise.all([
-        SoduWorkAPI.composeRecommendations(), SoduWorkAPI.pluginCatalog()]);
+      const owner = SoduWorkAPI.taskStorageKey?.('ops');
+      const recs = await SoduWorkAPI.composeRecommendations();
+      if (owner !== SoduWorkAPI.taskStorageKey?.('ops') || !host.isConnected) return;
+      const catalog = recs?.items?.length
+        ? await (global.WorkComposer?.loadMenuPlugins?.(false, 5000) || SoduWorkAPI.pluginCatalog()) : null;
+      if (owner !== SoduWorkAPI.taskStorageKey?.('ops') || !host.isConnected) return;
       _composeRecsLoadedAt = Date.now();
       const byId = {};
       (catalog && catalog.items || []).forEach((item) => {

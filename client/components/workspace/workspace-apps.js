@@ -45,7 +45,11 @@
     if (!api?.sidebarRecommendations || !api.pluginCatalog) return;
     const ticket = ++request, owner = scope();
     try {
-      const [placements, catalog] = await Promise.all([api.sidebarRecommendations(), api.pluginCatalog()]);
+      const placements = await api.sidebarRecommendations();
+      if (ticket !== request || owner !== scope() || !authenticated()) return;
+      const targets = (placements?.items || []).filter(row => row.surface === 'sidebar' && row.kind === 'app' && row.targetId);
+      // Keep reconciling empty placements so a removed app also loses its live view.
+      const catalog = targets.length ? await api.pluginCatalog() : null;
       if (ticket !== request || owner !== scope() || !authenticated()) return;
       const byId = new Map((catalog?.items || []).filter(item => !item.personal && item.enabled !== false &&
         item.listed !== false && item.permissions?.canUse !== false &&
@@ -53,8 +57,8 @@
           ['external', 'package'].includes(row.source?.type || row.source?.kind) && row.source?.openMode !== 'external'))
         .map(item => [item.pluginId, item]));
       const seen = new Set();
-      picks = (placements?.items || []).flatMap(row => {
-        const item = row.surface === 'sidebar' && row.kind === 'app' && byId.get(row.targetId);
+      picks = targets.flatMap(row => {
+        const item = byId.get(row.targetId);
         if (!item || seen.has(item.pluginId)) return [];
         seen.add(item.pluginId); return [item];
       });

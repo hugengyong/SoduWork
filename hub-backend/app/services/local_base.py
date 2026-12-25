@@ -72,16 +72,21 @@ _MEM_LINES = 4000               # Bound in-memory events; events.jsonl retains t
 _WIN = os.name == "nt"
 
 
+def _explicit_npm_roots() -> list[str]:
+    roots = []
+    for name in ("npm_config_prefix", "NPM_CONFIG_PREFIX"):
+        prefix = str(os.environ.get(name) or "").strip()
+        if prefix:
+            roots.append(os.path.join(os.path.abspath(prefix),
+                         *(("node_modules",) if _WIN else ("lib", "node_modules"))))
+    return roots
+
+
 def _npm_roots() -> list[str]:
     """Enumerate package trees; an unrelated first tree cannot hide an Agent."""
     from .agent_installation import known_bin_dirs
     from .agent_npm_runtime import configured_global_root
-    candidates = []
-    for name in ("npm_config_prefix", "NPM_CONFIG_PREFIX"):
-        prefix = str(os.environ.get(name) or "").strip()
-        if prefix:
-            candidates.append(os.path.join(os.path.abspath(prefix),
-                              *(("node_modules",) if _WIN else ("lib", "node_modules"))))
+    candidates = _explicit_npm_roots()
     configured = configured_global_root()
     if configured:
         candidates.append(configured)
@@ -102,10 +107,9 @@ def _npm_roots() -> list[str]:
 
 
 def _npm_root() -> str:
-    roots = _npm_roots()
     if _WIN:
-        return next(iter(roots), "")
-    return next((root for root in roots if os.path.isdir(root)), "")
+        return next(iter(_explicit_npm_roots() or _npm_roots()), "")
+    return next((root for root in _npm_roots() if os.path.isdir(root)), "")
 
 
 def _real_bin(cands: list[str], names: list[str], *, exclude=None) -> str | None:
@@ -124,6 +128,10 @@ def _real_bin(cands: list[str], names: list[str], *, exclude=None) -> str | None
     directories = path_directories(windows=_WIN)
     for n in names:
         w = shutil.which(n, path=os.pathsep.join(directories)) if _WIN else shutil.which(n)
+        # On Windows the first lookup already covered every normalized directory.
+        # A second pass is only useful to look beyond a rejected shim.
+        if _WIN and not w:
+            continue
         if not w or rejected(w):
             w = next((hit for directory in directories
                       if (hit := shutil.which(n, path=directory)) and not rejected(hit)), None)

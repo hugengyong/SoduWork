@@ -485,7 +485,7 @@ async def build(session: AsyncSession, client: Client, ctx: dict,
     summary = {key: len([x for x in all_tasks if x["phase"] == key])
                for key in ("dispatching", "running", "waiting", "failed", "done")}
     return {"desks": out, "tasks": all_tasks, "summary": summary, "roster": len(known),
-            "reason": reason, "provider": ai_exec.provider_name(ctx) if ai_exec.configured(ctx) else ""}
+            "reason": reason, "provider": ai_exec.provider_name(ctx) if await ai_exec.configured_async(ctx) else ""}
 
 
 def _phase_rank(phase: str) -> int:

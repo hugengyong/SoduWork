@@ -468,7 +468,7 @@ async def ai_desks(
         ctx = ai_exec.with_client_runner_scope(ctx, client.id)
         roster = {"agents": [], "squads": []}
         reason = ""
-        if ai_exec.available(ctx):
+        if await ai_exec.available_async(ctx):
             try:
                 roster = await _aio.to_thread(ai_exec.list_assignees_sync, ctx) or roster
             except Exception:  # noqa: BLE001  Roster lookup failure must not prevent the workbench from loading.
@@ -533,7 +533,7 @@ async def ai_consoles(
     remote = await execution_sessions.console_rows(
         session, client.id, exclude_refs={x.get("ref") for x in runs if x.get("ref")})
     if not runs and not remote:
-        return {"runs": [], "supported": ai_exec.available(ctx)}
+        return {"runs": [], "supported": await ai_exec.available_async(ctx)}
     mine = {t.id: t for t in (await session.execute(
         _sel(_T).where(_T.id.in_([x.get("taskId") for x in runs if x.get("taskId")] or ["-"]),
                        _task_access.owner_clause(client)))).scalars().all()}
@@ -588,7 +588,7 @@ async def list_ai_agents(
         await ai_exec.load(session, force=True), client.id)
     r = await _aio.to_thread(ai_exec.list_assignees_sync, ctx)
     r["provider"] = ai_exec.provider_name(ctx)
-    r["default"] = ai_exec.default_assignee(ctx)
+    r["default"] = ai_exec.default_assignee(ctx, roster=r)
     r["kinds"] = ai_exec.agent_kinds()
     # Expose model names for stage selection without gateway addresses or credentials.
     legacy_models = ai_exec.model_choices(ctx)
@@ -599,7 +599,7 @@ async def list_ai_agents(
     r["modelOptions"] = mc["items"]
     if not r["agents"] and not r["squads"]:
         r["reason"] = ("尚未配置托管底座，也没有检测到本机 CLI 或在线 Runner"
-                       if not ai_exec.available(ctx) else "当前没有可用的智能体或小队")
+                       if not await ai_exec.available_async(ctx) else "当前没有可用的智能体或小队")
     return r
 
 
@@ -1389,7 +1389,7 @@ async def run_milestone(
         raise HTTPException(status_code=409,
                             detail=f"「{running[0].title}」还在做。同一个工程里并行改必冲突，等它回来再开下一个")
     ctx = await ai_exec.load(session, force=True)
-    if not ai_exec.available(ctx):
+    if not await ai_exec.available_async(ctx):
         raise HTTPException(status_code=409, detail="AI 执行还没配好")
     idx = live.index(m) + 1
     # Include the task ID so milestone instructions can select the correct work branch.

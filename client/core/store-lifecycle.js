@@ -387,7 +387,8 @@
         this._loadConfig(startedCfgRevision == null ? this._cfgRevision : startedCfgRevision);
         const job = (async () => {
           try {
-            const snapshot = api().getTasksSnapshot ? await api().getTasksSnapshot() :
+            // Reconciliation must cover writes before this event buffer was opened.
+            const snapshot = api().getTasksSnapshot ? await api().getTasksSnapshot({ fresh: true }) :
               { items: await api().getTasks(), online: api().online === true };
             if (!current(epoch, key) || snapshot?.stale) return { online: false, stale: true };
             if (snapshot?.online !== true || !Array.isArray(snapshot.items)) {

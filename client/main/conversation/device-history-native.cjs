@@ -7,6 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const MAX_BYTES = 128 * 1024 * 1024;
 const PARSE_GUARD_INTERVAL_MS = 250;
+const PARSE_BATCH_BYTES = 1024 * 1024;
 const EMPTY_JOURNAL = crypto.createHash('sha256').digest('hex');
 const failure = (code, message) => Object.assign(Error(message), { code });
 const stamp = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
@@ -107,7 +108,20 @@ function publicSnapshot(value = {}) {
   for (const name of ['goal', 'goalState', 'qualityPhase', 'qualityReason', 'activePlugins', 'turnMetrics', 'historyRecovery'])
     if (value[name] !== undefined) snapshot[name] = value[name];
   if (value.modelSelection?.name) snapshot.modelSelection = { name: value.modelSelection.name };
-  return JSON.parse(JSON.stringify(snapshot));
+  // Preserve the JSON-only contract and isolate mutable receipt metadata. Base64
+  // strings are immutable and can be shared without serializing the pixels again.
+  const images = [];
+  snapshot.tools = snapshot.tools.map((tool, i) => {
+    if (!Array.isArray(tool?.readImages)) return tool;
+    return { ...tool, readImages: tool.readImages.map((image, j) => {
+      if (typeof image?.data !== 'string') return image;
+      images.push([i, j, image.data]);
+      return { ...image, data: '' };
+    }) };
+  });
+  const copy = JSON.parse(JSON.stringify(snapshot));
+  for (const [i, j, data] of images) copy.tools[i].readImages[j].data = data;
+  return copy;
 }
 function extendsPiArchive(bytes, revision, previous) {
   if (!previous || previous.revision === revision) return true;
@@ -168,17 +182,27 @@ async function readPiSnapshot(app, session, id, guard, previous, knownOversizedP
   // These bytes stay private until the final guard checks their own bindings.
   // Keep yielding on fast parses without re-reading all ownership metadata on every yield.
   let nextGuardAt = performance.now() + PARSE_GUARD_INTERVAL_MS;
-  const lines = bytes.toString('utf8').split('\n');
-  for (const [index, line] of lines.entries()) {
-    if (!line.trim()) continue;
-    try { entries.push(JSON.parse(line)); }
-    catch (_) {
-      const error = failure('NATIVE_HISTORY_UNAVAILABLE', '原生档案尚未完整写入，请稍后重试');
-      if (index === lines.length - 1 && entries[0]?.type === 'session' && entries[0]?.id === id)
-        error.incompletePiTail = true;
-      throw error;
+  // Decode individual JSONL records. A single non-ASCII message would otherwise
+  // expand the entire base64-heavy archive to a two-byte JS string.
+  const hash = crypto.createHash('sha256');
+  let batchStart = 0, batchCount = 0;
+  for (let start = 0; start < bytes.length;) {
+    const newline = bytes.indexOf(10, start);
+    const line = bytes.toString('utf8', start, newline < 0 ? bytes.length : newline);
+    start = newline < 0 ? bytes.length : newline + 1;
+    if (line.trim()) {
+      try { entries.push(JSON.parse(line)); }
+      catch (_) {
+        const error = failure('NATIVE_HISTORY_UNAVAILABLE', '原生档案尚未完整写入，请稍后重试');
+        if (newline < 0 && entries[0]?.type === 'session' && entries[0]?.id === id)
+          error.incompletePiTail = true;
+        throw error;
+      }
     }
-    if (entries.length % 500 === 0) {
+    if (++batchCount >= 500 || start - batchStart >= PARSE_BATCH_BYTES) {
+      hash.update(bytes.subarray(batchStart, start));
+      batchStart = start;
+      batchCount = 0;
       await new Promise(resolve => setImmediate(resolve));
       if (performance.now() >= nextGuardAt) {
         guard();
@@ -195,7 +219,7 @@ async function readPiSnapshot(app, session, id, guard, previous, knownOversizedP
   const owners = entries.filter(entry => entry?.type === 'custom' && entry.customType === 'soduwork.work-entry' &&
     entry.data?.version === 1).map(entry => entry.data.owner);
   guard({ id, ...binding, ...(owners.length ? { historyNativeOwners: owners } : {}) });
-  const revision = crypto.createHash('sha256').update(bytes).digest('hex');
+  const revision = hash.update(bytes.subarray(batchStart)).digest('hex');
   if (!extendsPiArchive(bytes, revision, previous))
     throw failure('NATIVE_HISTORY_DIVERGED', '原生会话记录与已保存的完整历史不一致，已保留本机副本。请恢复原档后继续');
   return { entries, revision, byteLength: bytes.length, before, indexedCwd: found.entry.cwd, unchanged };

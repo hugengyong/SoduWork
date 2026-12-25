@@ -521,6 +521,7 @@
     }
     if (!requestsAllowed()) throw authRequired();
   }
+  var taskListFlight = null;
   async function hubFetch(url, options, onSend) {
     var requestHub = base(), path = String(url).slice((requestHub + '/api/v1').length).split('?')[0];
     if (publicRequest(path)) return fetch(url, options);
@@ -537,6 +538,7 @@
     try {
       onSend?.();
       var response = await fetch(url, Object.assign({}, options, { headers: headers, signal: signal }));
+      if (response.ok && options?.method && options.method !== 'GET') taskListFlight = null;
       if (lifetime?.aborted) {
         await response.body?.cancel?.().catch(function () {});
         throw staleTaskScope();
@@ -1525,12 +1527,21 @@
      * Return startup data with its provenance. Task views accept current Hub state; network
      * failure yields an explicit offline state, never cached data presented as live.
      */
-    async getTasksSnapshot() {
-      var requestHub = base();
+    async getTasksSnapshot({ fresh = false } = {}) {
+      var requestHub = base(), scope = taskStorageKey('ops'), epoch = _registrationEpoch;
+      var flight = taskListFlight;
+      var joined = !fresh && flight && flight.scope === scope && flight.epoch === epoch && flight.hub === requestHub;
+      if (!joined) {
+        flight = { scope, epoch, hub: requestHub, promise: jfetch('/tasks') };
+        taskListFlight = flight;
+      }
       try {
-        var t = await jfetch('/tasks');
+        var t = await flight.promise;
         /* Discard late responses from the previous environment after an endpoint switch. */
-        if (requestHub !== base()) return { items: [], online: false, stale: true, hub: requestHub };
+        if (requestHub !== base() || scope !== taskStorageKey('ops') || epoch !== _registrationEpoch)
+          return { items: [], online: false, stale: true, hub: requestHub };
+        // Sharing the request must not give independent editing surfaces mutable aliases.
+        if (joined && t) t = typeof structuredClone === 'function' ? structuredClone(t) : JSON.parse(JSON.stringify(t));
         mark(true);
         return { items: t || [], online: true, hub: requestHub };
       }
@@ -1541,6 +1552,8 @@
         /* Only the current Hub supplies live tasks; compatibility caches must not appear as current server data. */
         return { items: [], online: false, hub: requestHub,
           error: String(e && e.message || e || '后台不可达') };
+      } finally {
+        if (taskListFlight === flight) taskListFlight = null;
       }
     },
     async getTasks() {

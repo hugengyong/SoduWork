@@ -2373,7 +2373,7 @@ async def list_ai_assignees(
         select(Client))).scalars().all()) if c.name}
     r = await _aio.to_thread(ai_exec.list_assignees_sync, ctx)
     r["provider"] = ai_exec.provider_name(ctx)
-    r["default"] = ai_exec.default_assignee(ctx)
+    r["default"] = ai_exec.default_assignee(ctx, roster=r)
     # Workflow stages select an agent type and model, not a machine-specific instance.
     r["kinds"] = ai_exec.agent_kinds()
     legacy_models = ai_exec.model_choices(ctx)
@@ -2384,7 +2384,7 @@ async def list_ai_assignees(
     r["modelOptions"] = mc["items"]
     if not r["agents"] and not r["squads"]:
         r["reason"] = ("尚未配置托管底座，也没有检测到本机 CLI 或在线 Runner"
-                       if not ai_exec.available(ctx) else "当前没有可安排执行的 AI 或小队")
+                       if not await ai_exec.available_async(ctx) else "当前没有可安排执行的 AI 或小队")
     return r
 
 
