@@ -389,31 +389,7 @@
 
 
   function diffHtml(oldText, newText, name) {
-    const D = global.Diff;
-    const H = global.Diff2Html;
-    const file = name || 'file';
-    if (D && D.createTwoFilesPatch && H && H.html) {
-      const patch = D.createTwoFilesPatch(file, file,
-        String(oldText || ''), String(newText || ''), '', '', { context: 3 });
-      return H.html(patch, {
-        drawFileList: false,
-        outputFormat: 'line-by-line',
-        matching: 'lines',
-        renderNothingWhenEmpty: false,
-      });
-    }
-    if (!D || !D.diffLines) return '<div class="nd-none">（这台机器上没装 diff 库，看不了改动）</div>';
-    const rows = [];
-    D.diffLines(String(oldText || ''), String(newText || '')).forEach((p) => {
-      const lines = p.value.split(String.fromCharCode(10));
-      if (lines.length && lines[lines.length - 1] === '') lines.pop();
-      lines.forEach((ln) => {
-        const cls = p.added ? ' add' : p.removed ? ' del' : '';
-        const sign = p.added ? '+' : p.removed ? '-' : ' ';
-        rows.push('<div class="nd-l' + cls + '"><i>' + sign + '</i><span>' + esc(ln) + '</span></div>');
-      });
-    });
-    return '<div class="nd">' + rows.join('') + '</div>';
+    return global.ChatDiff.html(oldText, newText, name);
   }
   function setupCard(t) {
     const action = t.args?.action;
@@ -890,7 +866,7 @@
     if (!kind || !kind.side || typeof document === 'undefined') return false;
     /*
      * Route all write/edit cards through the shared workbench. If no indexed output exists,
-     * supply bounded tool text as a temporary change hint so tabs, CodeMirror, and Diff2Html
+     * supply bounded tool text as a temporary change hint so tabs, CodeMirror, and Pierre Diffs
      * remain consistent.
      */
     const args = (t && typeof t === 'object' && t.args && typeof t.args === 'object') ? t.args : {};
@@ -916,7 +892,7 @@
       action: oldText ? 'modified' : 'created',
       before: { text: bounded(oldText) }, after: { text: bounded(newText) },
     } : null;
-    return ChatWorkbench.openPath(sidePath, change ? { change, size: newText.length } : null);
+    return ChatWorkbench.openPath(sidePath, change ? { change, size: newText.length, toolId: t.id } : null);
   }
   function displayTools(snap) {
     const tools = snap?.tools || [], ids = new Set(tools.map(row => row.id));

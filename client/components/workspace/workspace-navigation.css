@@ -241,7 +241,7 @@ html[data-compose-stage="compose"] .ws-new-chat .ws-nav-item.active,
 @keyframes ws-chat-pulse-amber{0%,45%{box-shadow:0 0 0 3px rgba(214,138,0,.16)}100%{box-shadow:0 0 0 7px transparent}}
 @media(prefers-reduced-motion:reduce){:is(.ws-task,.app-chat-history-row) i:is(.st-chat-starting,.st-chat-running,.st-chat-waiting){animation:none}}
 .ws-chat{position:relative;border:1px solid transparent;transition:background-color .14s ease,border-color .14s ease,color .14s ease}
-.ws-chat-row .ws-chat{color:var(--ws-list-ink)}
+.ws-chat-row .ws-chat{color:var(--ws-list-ink);cursor:default}
 .ws-chat-row{position:relative;height:var(--chat-row-height,32px);flex:none}
 .ws-chat-row .ws-chat{height:100%;min-height:0;max-height:none;padding:0 10px;
   display:flex;align-items:center;gap:8px}

@@ -133,7 +133,6 @@
   }
   function _ensureHlCss() {
     _inject('hljsCss', global.__HLJS_CSS);      // Syntax highlighting.
-    _inject('d2hCss', global.__D2H_CSS);        // GitHub-style diff2html theme.
   }
 
   function _inject(id, css) {

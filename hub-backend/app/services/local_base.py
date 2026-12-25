@@ -638,6 +638,10 @@ def _append_events(ref: str, items: list[dict]) -> None:
     run = _RUNS[ref]
     if error := history_write_error(run):
         raise HistoryWriteError(error)
+    lines = run.get("lines")
+    if isinstance(lines, local_history_tail.PackedTail):
+        # Thaw only the resumed job, before committing a new sequence to disk.
+        run["lines"] = list(lines)
     try:
         _write_event_batch(ref, items)
     except (OSError, ValueError, TypeError) as exc:
@@ -892,6 +896,29 @@ def _restore_stream_checkpoint(run: dict, events=None) -> None:
     run["terminal"] = terminal
 
 
+def compact_settled_tail() -> None:
+    """Pack at most one newly settled job per collection pass, outside the run lock."""
+    with _LOCK:
+        for ref, run in _RUNS.items():
+            lines = run.get("lines")
+            if (run.get("state") in {"done", "failed", "stopped", "interrupted"}
+                    and isinstance(lines, list) and len(lines) >= local_history_tail.PAGE_ROWS
+                    and run.get("_compactAttemptSeq") != run.get("seq")):
+                seq = run["_compactAttemptSeq"] = run["seq"]
+                snapshot = lines.copy()
+                break
+        else:
+            return
+    try:
+        packed = local_history_tail.compact(snapshot)
+    except (ValueError, TypeError, RecursionError):
+        return  # A legacy payload must not interrupt event delivery.
+    with _LOCK:
+        if (_RUNS.get(ref) is run and run.get("lines") is lines and run["seq"] == seq
+                and run.get("state") != "running" and packed is not snapshot):
+            run["lines"] = packed
+
+
 def reclaim() -> dict:
     """Reclaim archived sessions at Runner startup. Resume durable spool parsing from its cursor
     and recover the exit code; monitor live legacy processes without spools as detached. Mark
@@ -961,6 +988,8 @@ def _reclaim_missing(only_ref: str | None = None) -> dict:
             else:
                 run["lines"], run["seq"] = local_history_tail.restore(
                     os.path.join(_STORE, ref, "events.jsonl"), run, _MEM_LINES, _restore_stream_checkpoint)
+            if run.get("state") != "running":
+                run["lines"] = local_history_tail.compact(run["lines"])
         except (OSError, ValueError, TypeError, RecursionError):
             # Neither a stale metadata cursor nor a truncated JSONL record
             # authorizes appending to this ref or replaying its native spool.

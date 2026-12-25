@@ -76,8 +76,10 @@ async function run(){
   await win.webContents.executeJavaScript('ChatWorkbench.openOutput("markdown")');
   await until('document.querySelector(".ncw-markdown h1")?.textContent==="Delivery check"');
   await win.webContents.executeJavaScript(`ChatWorkbench.render(document.querySelector('#chat'),{messages:[],fileChanges:{capturedAt:2,files:[{path:'source.js',action:'modified',before:{path:'source.js',text:'const answer = 0;\\nconsole.log(answer);\\n',hash:'before'},after:{path:'source.js',text:'const answer = 1;\\nconsole.log(answer);\\n',hash:'after'}}]}},files);ChatWorkbench.openOutput('source');`);
-  await until('document.querySelector(".ncw-diff-body") && document.querySelector(".ncw-diff-body").textContent.includes("answer")');
-  assert.equal(await win.webContents.executeJavaScript('document.querySelectorAll(".ncw-diff-body .d2h-ins").length>0 || document.querySelectorAll(".ncw-diff-body .nd-l.add").length>0'),true);
+  await until('document.querySelector(".ncw-diff-body diffs-container")?.shadowRoot?.textContent.includes("answer")');
+  assert.equal(await win.webContents.executeJavaScript('Boolean(document.querySelector(".ncw-diff-body diffs-container").shadowRoot.querySelector("[data-line-type=change-addition]"))'),true);
+  await delay(250); // Capture the comparison before switching to the next file.
+  const diffShot=path.join(root,'preview-diff.png');fs.writeFileSync(diffShot,(await win.webContents.capturePage()).toPNG());report.screenshots.push(diffShot);
   report.cases.push('local file changes open in a compact file-level Diff view');
   await win.webContents.executeJavaScript(`ChatWorkbench.render(document.querySelector('#chat'),{messages:[],fileChanges:{cwd:${JSON.stringify(work)},capturedAt:3,files:[{path:'created.js',action:'created',after:{path:'created.js',size:25,mtimeMs:2,text:'const created = true;\\n'}}]}},files.filter(file=>file.artifactId!=='created'));ChatWorkbench.openLink('created.js');`);
   await until('document.querySelector(".CodeMirror")?.textContent.includes("created")');
@@ -89,12 +91,11 @@ async function run(){
   assert.equal(await win.webContents.executeJavaScript('Boolean(document.querySelector(".ncw-diff-body"))'),false);
   report.cases.push('write tool cards with a delayed output index open the same right-side CodeMirror workbench');
   await win.webContents.executeJavaScript(`ChatTools.openSide({name:'edit_file',state:'done',args:{path:'tool.md',old_string:'# Tool change',new_string:'# Tool changed'}})`);
-  await until('document.querySelector(".ncw-diff-body")?.textContent.includes("Tool changed")');
+  await until('document.querySelector(".ncw-diff-body diffs-container")?.shadowRoot?.textContent.includes("Tool changed")');
   assert.equal(await win.webContents.executeJavaScript('Boolean(document.querySelector(".ntool-drawer"))'),false);
   report.cases.push('edit tool cards open the file-level Diff view beside the conversation');
   await win.webContents.executeJavaScript('ChatWorkbench.openOutput("source")');
   await until('document.querySelector(".CodeMirror-code")?.textContent.includes("const answer")');
-  const diffShot=path.join(root,'preview-diff.png');fs.writeFileSync(diffShot,(await win.webContents.capturePage()).toPNG());report.screenshots.push(diffShot);
   await win.webContents.executeJavaScript('document.querySelector("[data-wb-code-view=code]").click()');
   await until('document.querySelector(".CodeMirror")');
   assert.equal(await win.webContents.executeJavaScript('document.querySelector(".CodeMirror-code")?.textContent.includes("const answer")'),true);

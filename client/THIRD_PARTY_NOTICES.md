@@ -95,9 +95,11 @@ See resources/third-party/README.md for the remaining distribution work.
 
 ## Bundled renderer components and skills
 
-Original licenses for marked, highlight.js (BSD-3-Clause), jsdiff, diff2html,
-DOMPurify, CodeMirror and xterm remain alongside their files in vendor/. The
-complete diff2html 3.4.56 MIT notice includes its original copyright.
+Original licenses for marked, highlight.js (BSD-3-Clause), jsdiff, Pierre Diffs,
+DOMPurify, CodeMirror and xterm remain alongside their files in vendor/.
+The offline Pierre Diffs bundle uses the Highlights backend. Its Apache-2.0
+license, theme notices and bundled dependency licenses (including MIT and
+BSD-3-Clause) are collected in vendor/markdown/LICENSE.pierre-diffs.
 
 The development skill bundle includes fixed-version Matt Pocock and Superpowers
 guides under MIT and Anthropic frontend-design under Apache-2.0. Each skill

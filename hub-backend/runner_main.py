@@ -1322,6 +1322,7 @@ class Runner:
         """
         from app.services import ai_local, local_base, runner_usage_receipts
 
+        local_base.compact_settled_tail()
         runs = list((ai_local.console_list_sync({}, None) or {}).get("runs") or [])
         agents = {str(item.get("key") or ""): item for item in self._agent_inventory}
         collected = getattr(self, "_session_collected_at", {})

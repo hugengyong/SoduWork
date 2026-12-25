@@ -909,6 +909,13 @@ function _bind(el) {
     if (global.ChatWorkbench) ChatWorkbench.bind(el, () => ({
       ref: ctx._ref, sessionId: ctx._sessionId || ctx._draftKey, viewEpoch: ctx._viewEpoch,
       outputsReady: Boolean(ctx._outAt), openBlocked: ctx._snap?.openBlocked,
+      // A device page owns a text reader, not an output handle. Ask the same
+      // history viewer used by "load original" for an authorized artifact index.
+      prepareDeviceOutputs: ctx._snap?.devicePage && ctx._ref && !ctx._outAt ? async () => {
+        if (document.documentElement.classList.contains('soduwork-auth-pending') ||
+            ctx._sessionOptions?.relocateWorkspace || ctx._snap?.workOnly) return false;
+        return ctx._ensure(ctx._sessionId, ctx._ref);
+      } : undefined,
       cwd: ctx._wd?.dir, intent: ctx._sessionOptions, pending: ctx._pending,
       revealTool(id) {
         const tool = ctx._snap?.tools?.find(item => String(item.id) === id);

@@ -729,19 +729,10 @@ html[data-flow-visible] .nqueue-toolbar button[data-queue-action="add"]{box-shad
   font-family:var(--mono,ui-monospace,Consolas,monospace);font-size:max(var(--font-min-readable, 14.5px), 11.5px);line-height:1.65;
   max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-all}
 .ntool-pre.cmd{background:#20242c;color:#e6e9ee;border-radius:0}
-/* Monospace diff rows with semantic +/- backgrounds and horizontal scrolling for long lines. */
-.nd{max-height:420px;overflow:auto;font-family:var(--mono,ui-monospace,Consolas,monospace);
-  font-size:max(var(--font-min-readable, 14.5px), 11.5px);line-height:1.6}
-.nd-l{display:flex;gap:8px;padding:0 12px;white-space:pre-wrap;word-break:break-all}
-.nd-l>i{flex:0 0 10px;font-style:normal;color:var(--ink-4,#a9adb5);user-select:none}
-.nd-l>span{flex:1;min-width:0}
-.nd-l.add{background:#e6ffec}.nd-l.add>i{color:#1a7f37}
-.nd-l.del{background:#ffebe9}.nd-l.del>i{color:#cf222e}
 /* Collapsed addition/deletion badges use green/red diff colors. */
 .ntool-diffstat{display:inline-flex;gap:5px;margin-left:2px;font-weight:560;font-variant-numeric:tabular-nums}
 .ntool-diffstat b{font-weight:560}.ntool-diffstat .add{color:#1a7f37}.ntool-diffstat .del{color:#cf222e}
 .nd-skip{padding:3px 12px;font-size:max(var(--font-min-readable, 14.5px), 11px);color:var(--ink-4,#a9adb5);background:var(--surface-2,#f7f8fa)}
-.nd-none{padding:10px 12px;font-size:max(var(--font-min-readable, 14.5px), 11.5px);color:var(--ink-3,#8a8f98)}
 .nd-hunk{padding:4px 12px;font-size:max(var(--font-min-readable, 14.5px), 11px);font-weight:600;color:var(--ink-3,#8a8f98);
   background:var(--surface-2,#f7f8fa);border-top:1px solid var(--line,rgba(0,0,0,.06))}
 
@@ -776,17 +767,8 @@ html[data-flow-visible] .nqueue-toolbar button[data-queue-action="add"]{box-shad
 .nmd img{display:block;max-width:100%;max-height:min(560px,65vh);height:auto;object-fit:contain;
   margin:.55em 0;border-radius:10px;border:1px solid var(--line,#e3e6ea);background:var(--surface-2,#f7f8fa)}
 .nmd hr{border:0;border-top:1px solid var(--line,#e9ecf1);margin:.9em 0}
-/*
- * For diff2html, reset plain-text white-space and height limits on rich tool bodies.
- * Establish a positioned container for absolute line-number elements.
- */
 .ntool-body.rich{white-space:normal;word-break:normal;max-height:none;overflow:visible;
   font-family:inherit;font-size:inherit;line-height:inherit}
-.ntool-body .d2h-wrapper{margin:0;position:relative}
-.ntool-body .d2h-file-header{display:none}
-.ntool-body .d2h-file-wrapper{border:0;margin:0;border-radius:0 0 8px 8px;overflow:hidden}
-.ntool-body .d2h-file-diff{max-height:420px;overflow:auto}
-.ntool-body .d2h-diff-table{width:100%;font-size:max(var(--font-min-readable, 14.5px), 11.5px)}
 
 /*
  * Keep workspace and permission controls beside the composer.

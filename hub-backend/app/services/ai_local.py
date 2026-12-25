@@ -1102,7 +1102,10 @@ def session_sync(cfg: dict, ref: str, since: int = 0, limit: int = 400) -> dict:
         if run:
             if strict and run.get("_historyReclaimBlocked"):
                 return unavailable
-            mem = list(run.get("lines") or [])
+            from .local_history_tail import PackedTail
+            lines = run.get("lines") or []
+            # Immutable pages can be decoded after releasing the shared run lock.
+            mem = lines if isinstance(lines, PackedTail) else list(lines)
             state, seq = run.get("state"), int(run.get("seq") or 0)
             # Archive hydration may overlap settlement or a new turn. Keep the
             # response's status, diagnostics and controls on this captured turn.
@@ -1167,12 +1170,16 @@ def session_sync(cfg: dict, ref: str, since: int = 0, limit: int = 400) -> dict:
             return {"ok": False, "items": [], "error": "本地会话不在了", "deviceTransfer": device_transfer}
         return {"ok": True, "items": items, "status": "unknown",
                 "last": items[-1]["seq"] if items else since, "deviceTransfer": device_transfer}
-    first = mem[0]["seq"] if mem else 0
+    first = mem.first_seq if isinstance(mem, PackedTail) else mem[0]["seq"] if mem else 0
     if mem and since >= first - 1:
         from .local_history_tail import DeferredEvent
         try:
-            items = [row.materialize() if isinstance(row, DeferredEvent) else row
-                     for row in [x for x in mem if x["seq"] > since][:limit]]
+            if isinstance(mem, PackedTail):
+                start = since + 1 - first
+                page = mem[start:start + limit]
+            else:
+                page = [x for x in mem if x["seq"] > since][:limit]
+            items = [row.materialize() if isinstance(row, DeferredEvent) else row for row in page]
         except (OSError, ValueError):
             return unavailable
     else:

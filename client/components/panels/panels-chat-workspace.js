@@ -315,7 +315,10 @@
       if (!result?.ok || result.relative !== file.relative || typeof result.text !== 'string') throw Error();
       if (!WB.open || WB.manualClosed) { closeTab(tab.id); return; }
       const readSnapshot = { id: key, text: result.text, revision: ++readImageRevision };
-      Object.assign(tab, { kind: 'text', file: { name: baseName(file.relative), relative: file.relative, readSnapshot }, view: 'code' });
+      const name = baseName(file.relative);
+      const md = previewKind({ name }) === 'markdown';
+      Object.assign(tab, { kind: md ? 'markdown' : 'text', file: { name, relative: file.relative, readSnapshot },
+        view: md ? 'preview' : 'code' });
       paint();
     }).catch(() => {
       if (!current()) return;
@@ -479,9 +482,10 @@
     const recorded = scoped.find(file => fileKey(file) === value) || links.workspaceFileTarget(target, scoped) ||
       links.workspaceFileTarget(target, WB.files.filter(file => file.journalOrigin));
     const currentReply = !WB.historyPreview && reply.dataset.deliveryCurrent === 'true' && !reply.dataset.deliveryRestored;
-    if (ctx.ref && recorded && (!recorded.journalOrigin || currentReply)) return false;
+    if (ctx.ref && recorded && !ctx.prepareDeviceOutputs && (!recorded.journalOrigin || currentReply)) return false;
     const version = source.dataset?.openApp === value && value.startsWith('version:') ? value : '';
-    const path = recorded?.artifactId === value ? recorded.relative : target;
+    const path = recorded?.artifactId === value ? recorded.relative :
+      ctx.prepareDeviceOutputs && !recorded && !tools.hasExternalFileExtension(target) ? deferredPath(value) : target;
     const change = recorded?.change;
     const journal = change && recorded.journalOrigin && { journalOrigin: recorded.journalOrigin,
       change: { path: change.path, after: { exists: change.after?.exists, path: change.after?.path, hash: change.after?.hash } } };
@@ -489,10 +493,27 @@
         !recorded && previewKind({ name: path }) === 'external' && !tools.hasExternalFileExtension(path))) return false;
     const scope = global.SoduWorkAPI?.taskStorageKey?.('ops');
     const pending = { sessionId: ctx.sessionId, scope, message: reply.dataset.messageOwner, path, version, journal };
+    if (ctx.prepareDeviceOutputs) {
+      pending.device = { epoch: ctx.viewEpoch, task: reply.dataset.outputTask || '' };
+    }
     WB.manualClosed = false;
-    addTab({ key: 'pending:' + JSON.stringify(pending), kind: 'pending-output',
+    const tab = addTab({ key: 'pending:' + JSON.stringify(pending), kind: 'pending-output',
       label: baseName(path) || source.textContent, pendingOutput: pending, autoPreview: false }, true);
     paint();
+    if (pending.device) {
+      const fail = () => {
+        if (!WB.tabs.includes(tab) || tab.pendingOutput !== pending || context().outputsReady) return;
+        tab.dispose?.();
+        pending.failed = true;
+        paint();
+      };
+      // Opening the history view and fetching its index are separate requests.
+      // A resolved open does not guarantee the second one will settle.
+      tab.dispose?.();
+      const timeout = setTimeout(fail, 35000);
+      tab.dispose = () => clearTimeout(timeout);
+      void ctx.prepareDeviceOutputs().then(ok => { if (!ok) fail(); }, fail);
+    }
     return true;
   }
   function restoreArchivedOutput(tab) {
@@ -501,8 +522,15 @@
     const ctx = context();
     if (!ctx.ref || ctx.sessionId !== pending.sessionId ||
         pending.scope !== global.SoduWorkAPI?.taskStorageKey?.('ops')) return;
+    if (pending.device && (ctx.viewEpoch !== pending.device.epoch || !ctx.outputsReady || ctx.openBlocked)) return;
+    if (pending.device) {
+      tab.dispose?.();
+      delete tab.dispose;
+      delete pending.failed;
+    }
     const reply = WB.root.querySelector('.nmsg.ai[data-message-owner="' + pending.message + '"]');
     if (!reply) return;
+    if (pending.device && (reply.dataset.outputTask || '') !== pending.device.task) return;
     const archivedIds = (reply.dataset.deliveryArchiveIds || '').split(' ');
     const scoped = links.scoped(reply, WB.files).filter(file => file.artifactId && !file.deleted);
     const versions = scoped.filter(file => file.versionId && (file.turnId && file.turnId === reply.dataset.deliveryTurn ||
@@ -517,6 +545,12 @@
     if (!file && !pending.version) {
       const snapshot = replyTarget(pending.message, pending.path);
       if (snapshot) return openReplyFile(snapshot, tab);
+      // An older device transcript may have no turn IDs. Accept only a
+      // unique, indexed match in the reply's own scope. Never read a raw path.
+      if (pending.device && !reply.dataset.deliveryRestored && !versions.length) {
+        const own = scoped.filter(item => !item.versionId && (item.taskId || item.cloudTaskId || '') === pending.device.task);
+        file = links.workspaceFileTarget(pending.path, own, cwd);
+      }
     }
     if (!file) return;
     if (requiresExternalOpen(file, previewKind(file))) {
@@ -543,7 +577,7 @@
   function deferOutput(value, source) {
     const ctx = context(), reply = outputReply(source);
     if (ctx.openBlocked) return false;
-    if (reply && (reply.dataset.deliveryTurn || reply.dataset.deliveryArchiveIds || reply.dataset.deliveryRestored || String(value).startsWith('version:') ||
+    if (reply && (ctx.prepareDeviceOutputs || reply.dataset.deliveryTurn || reply.dataset.deliveryArchiveIds || reply.dataset.deliveryRestored || String(value).startsWith('version:') ||
         tools.hasExternalFileExtension(links.markdownPath(value))))
       return deferArchivedOutput(value, source);
     if (!ctx.sessionId || ctx.ref && ctx.outputsReady !== false ||
@@ -571,6 +605,12 @@
     if (!request) return false;
     if (!deferredOutputCurrent(request)) { clearDeferredOutput(); return false; }
     const ctx = context();
+    if (ctx.prepareDeviceOutputs) {
+      const reply = WB.root.querySelector('.nmsg.ai[data-message-owner="' + request.messageOwner + '"]');
+      if (!reply || (reply.dataset.outputTask || '') !== request.taskId) return false;
+      clearDeferredOutput();
+      return deferArchivedOutput(request.target, reply);
+    }
     if (!ctx.ref || ctx.outputsReady !== true) return false;
     const reply = WB.root.querySelector('.nmsg.ai[data-message-owner="' + request.messageOwner + '"]');
     if (!reply || (reply.dataset.outputTask || '') !== request.taskId) {
@@ -747,6 +787,11 @@
   function openPath(value, hint) {
     const p = normalizedPath(value);
     if (!p) return false;
+    // Old local receipts may have no indexed output, or a newer file at the same
+    // path. Show only the recorded edit without resolving the path on disk.
+    if (WB.historyPreview && hint?.change && (hint.change.before?.text || hint.change.after?.text)) {
+      hint = { readSnapshot: { id: 'edit:' + (hint.toolId || p), text: hint.change.after?.text || '', change: hint.change } };
+    }
     if (hint?.readSnapshot) {
       const readSnapshot = { ...hint.readSnapshot };
       const hasImages = Boolean(readSnapshot.imageCount || readSnapshot.images?.length || readSnapshot.imagesTruncated);
@@ -757,8 +802,9 @@
       const file = { name: p.split('/').pop() || p, relative: p, readSnapshot };
       WB.manualClosed = false;
       if (!WB.open) { resetSplit(WB.root); WB.open = true; }
+      const diff = readSnapshot.change && readSnapshot.change.action !== 'created';
       addTab({ key: 'tool-read:' + workScope() + ':' + fileKey(file), kind: hasImages ? 'image' : 'text',
-        label: file.name, file, view: hasImages ? 'preview' : 'code', autoPreview: false }, true);
+        label: file.name, file, view: hasImages ? 'preview' : diff ? 'diff' : 'code', autoPreview: false }, true);
       paint();
       return true;
     }
